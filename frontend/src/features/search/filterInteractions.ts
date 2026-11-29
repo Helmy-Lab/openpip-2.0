@@ -1,9 +1,11 @@
 import type { Protein, Interaction } from '../../types/api'
 import type { FilterState } from '../../types/search'
 
-const TISSUE_THRESHOLD = 5.0
+/** Expression at or above this counts as expressed: the tissue filter's cut-off. */
+export const TISSUE_THRESHOLD = 5.0
 
-function passesTossueFilter(protein: Protein, tissue: string): boolean {
+/** Whether a protein counts as expressed in a tissue, as the tissue filter decides. */
+export function passesTossueFilter(protein: Protein, tissue: string): boolean {
   const raw = (protein.tissue_expression_array as Record<string, string>)[tissue]
   if (raw === undefined) return false
   return parseFloat(raw.replace('\r', '')) >= TISSUE_THRESHOLD

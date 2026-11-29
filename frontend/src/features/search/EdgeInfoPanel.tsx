@@ -1,5 +1,12 @@
-import type { Interaction } from '../../types/api'
+import { useMemo } from 'react'
+import type { Interaction, Protein } from '../../types/api'
 import { useText } from '../../text'
+import { useSettings } from '../../api/settings'
+import { tissueLabel } from '../../lib/tissues'
+import { useSearchStore } from './searchStore'
+import { coexpression } from './coexpression'
+import { useNetworkEnrichment } from './enrichment/useNetworkEnrichment'
+import type { EnrichmentSource } from '../../api/enrichment'
 import { referenceHref, referenceLabel, shortCitation } from '../../lib/citation'
 
 // PSI-MI experiment type code → human-readable label (subset covering common codes)
@@ -47,13 +54,66 @@ const SECTION = {
   marginTop: 14,
 }
 
+/** Annotation sources whose shared terms say something about a pair. */
+const SHARED_TERM_SOURCES: EnrichmentSource[] = ['GO:BP', 'GO:MF', 'GO:CC', 'REAC', 'CORUM']
+const SHOWN_TERMS = 5
+const NO_INTERACTIONS: Interaction[] = []
+
 export interface EdgeInfoPanelProps {
   interaction: Interaction
   onClose: () => void
+  /** The network as shown (filters and removals applied), for shared partners. */
+  networkInteractions?: Interaction[]
+  /** Select a protein in whichever view is showing. */
+  onSelectProtein?: (protein: Protein) => void
 }
 
-export function EdgeInfoPanel({ interaction, onClose }: EdgeInfoPanelProps) {
+const CHIP: React.CSSProperties = { cursor: 'pointer', fontFamily: 'inherit' }
+
+export function EdgeInfoPanel({
+  interaction,
+  onClose,
+  networkInteractions = NO_INTERACTIONS,
+  onSelectProtein,
+}: EdgeInfoPanelProps) {
   const t = useText()
+  const { data: settings } = useSettings()
+  const allProteins = useSearchStore((s) => s.allProteins)
+  const idA = interaction.interactor_A.protein_id
+  const idB = interaction.interactor_B.protein_id
+  const proteinA = allProteins.find((p) => p.protein_id === idA)
+  const proteinB = allProteins.find((p) => p.protein_id === idB)
+
+  // Hidden where the deployment hides tissue data, or either end has none.
+  const coexp =
+    settings?.showTissueExpression !== false && proteinA && proteinB && idA !== idB
+      ? coexpression(proteinA, proteinB)
+      : null
+
+  // Proteins linked to both ends in the network as it is shown now.
+  const sharedPartners = useMemo(() => {
+    const partners = (id: number) =>
+      new Set(
+        networkInteractions.flatMap((ix) => {
+          const a = ix.interactor_A.protein_id
+          const b = ix.interactor_B.protein_id
+          return a === id && b !== id ? [b] : b === id && a !== id ? [a] : []
+        })
+      )
+    const ofA = partners(idA)
+    const ofB = partners(idB)
+    return allProteins
+      .filter((p) => p.protein_id !== idA && p.protein_id !== idB && ofA.has(p.protein_id) && ofB.has(p.protein_id))
+      .sort((x, y) => (x.protein_gene_name || '').localeCompare(y.protein_gene_name || ''))
+  }, [networkInteractions, allProteins, idA, idB])
+
+  // Terms both ends belong to, from the enrichment the tables already ran.
+  const { data: terms } = useNetworkEnrichment()
+  const geneOfA = interaction.interactor_A.protein_gene_name
+  const geneOfB = interaction.interactor_B.protein_gene_name
+  const sharedTerms = (terms ?? [])
+    .filter((term) => SHARED_TERM_SOURCES.includes(term.source) && term.genes.includes(geneOfA) && term.genes.includes(geneOfB))
+    .sort((x, y) => x.p_value - y.p_value)
   const geneA = interaction.interactor_A.protein_gene_name || interaction.interactor_A.protein_uniprot_id
   const geneB = interaction.interactor_B.protein_gene_name || interaction.interactor_B.protein_uniprot_id
   const { highest_category_status } = interaction.interaction_category_array
@@ -290,11 +350,97 @@ export function EdgeInfoPanel({ interaction, onClose }: EdgeInfoPanelProps) {
         </>
       )}
 
+      {/* Co-expression */}
+      {coexp && (
+        <>
+          <div style={SECTION}>{t('search.edge.coexpression')}</div>
+          <div style={{ fontSize: 13, color: 'var(--text)' }}>
+            {t('search.edge.coexpressed', { n: coexp.together.length, m: coexp.withData })}
+          </div>
+          {coexp.onlyA.length + coexp.onlyB.length > 0 && (
+            <details style={{ marginTop: 6, fontSize: 12, color: 'var(--text-muted)' }}>
+              <summary style={{ cursor: 'pointer' }}>
+                {t('search.edge.onlyOne', { n: coexp.onlyA.length + coexp.onlyB.length })}
+              </summary>
+              {[
+                { gene: geneA, tissues: coexp.onlyA },
+                { gene: geneB, tissues: coexp.onlyB },
+              ]
+                .filter((side) => side.tissues.length > 0)
+                .map((side) => (
+                  <div key={side.gene} style={{ marginTop: 4 }}>
+                    <span style={{ fontWeight: 600, color: 'var(--text)' }}>{t('search.edge.onlyIn', { gene: side.gene })}</span>{' '}
+                    {side.tissues.map(tissueLabel).join(', ')}
+                  </div>
+                ))}
+            </details>
+          )}
+        </>
+      )}
+
+      {/* Shared partners */}
+      {idA !== idB && (
+        <>
+          <div style={SECTION}>{t('search.edge.sharedPartners')}</div>
+          {sharedPartners.length > 0 ? (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+              {sharedPartners.map((p) => (
+                <button key={p.protein_id} type="button" className="op-chip" style={CHIP} onClick={() => onSelectProtein?.(p)}>
+                  {p.protein_gene_name || p.protein_uniprot_id}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t('search.edge.noSharedPartners')}</div>
+          )}
+        </>
+      )}
+
+      {/* Shared annotations */}
+      {sharedTerms.length > 0 && (
+        <>
+          <div style={SECTION}>{t('search.edge.sharedTerms')}</div>
+          <TermList terms={sharedTerms.slice(0, SHOWN_TERMS)} />
+          {sharedTerms.length > SHOWN_TERMS && (
+            <details style={{ marginTop: 4 }}>
+              <summary style={{ cursor: 'pointer', fontSize: 12, color: 'var(--text-muted)' }}>
+                {t('search.edge.moreTerms', { n: sharedTerms.length - SHOWN_TERMS })}
+              </summary>
+              <TermList terms={sharedTerms.slice(SHOWN_TERMS)} />
+            </details>
+          )}
+        </>
+      )}
+
       {!hasExperiments && !hasLiterature && !hasDatasets && (
         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 12 }}>
           No experimental data available.
         </div>
       )}
     </div>
+  )
+}
+
+const SOURCE_LABEL: Record<EnrichmentSource, string> = {
+  'GO:BP': 'GO BP',
+  'GO:MF': 'GO MF',
+  'GO:CC': 'GO CC',
+  KEGG: 'KEGG',
+  REAC: 'Reactome',
+  CORUM: 'CORUM',
+}
+
+function TermList({ terms }: { terms: { term_id: string; name: string; source: EnrichmentSource }[] }) {
+  return (
+    <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+      {terms.map((term) => (
+        <li key={`${term.source}:${term.term_id}`} style={{ fontSize: 12, color: 'var(--text)' }}>
+          <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', marginRight: 6 }}>
+            {SOURCE_LABEL[term.source]}
+          </span>
+          {term.name}
+        </li>
+      ))}
+    </ul>
   )
 }

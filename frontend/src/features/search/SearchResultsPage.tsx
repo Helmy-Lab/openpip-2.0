@@ -268,6 +268,23 @@ export function SearchResultsPage({ term: termProp, viewState, banner, result }:
   )
   const closeSelection = useCallback(() => setSelectedProtein(null), [])
 
+  // A protein picked from a panel (a shared-partner chip) is selected as if
+  // its node had been clicked in whichever view is showing, lighting it too.
+  const selectFromPanel = useCallback(
+    (p: Protein) => {
+      if (show3d) handleNodeClickInView(p)
+      else handleNodeClick(p)
+      useSearchStore.getState().setHighlight({
+        term: `p${p.protein_id}`,
+        genes: [],
+        interactionIds: interactions
+          .filter((ix) => ix.interactor_A.protein_id === p.protein_id || ix.interactor_B.protein_id === p.protein_id)
+          .map((ix) => ix.interaction_id),
+      })
+    },
+    [show3d, handleNodeClickInView, handleNodeClick, interactions]
+  )
+
   const visibleInteractionIds = interactions.map((ix) => ix.interaction_id)
 
   const renderMain = () => {
@@ -509,6 +526,8 @@ export function SearchResultsPage({ term: termProp, viewState, banner, result }:
               key={selectedInteraction.interaction_id}
               interaction={selectedInteraction}
               onClose={() => setSelectedInteraction(null)}
+              networkInteractions={interactions}
+              onSelectProtein={selectFromPanel}
             />
           )}
           </>

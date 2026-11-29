@@ -10,6 +10,7 @@ import { useCanvasBackground } from './canvasBackground'
 import { useNetworkPalette } from './useNetworkPalette'
 import { getEdgeColorByOrder, nodeAppearance } from './cytoscapeElements'
 import { NetworkLegend } from './NetworkLegend'
+import { NetworkTooltip } from './NetworkTooltip'
 import { NetworkControls } from '../toolbar/NetworkControls'
 import { emphasisFor } from './emphasis'
 import { PLDDT_BANDS } from './alphafold'
@@ -48,6 +49,7 @@ interface TooltipState {
   x: number
   y: number
   label: string
+  proteinId: number
 }
 
 const LEGEND_TEXT: React.CSSProperties = { fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }
@@ -182,7 +184,7 @@ export function Scene3D({
           return
         }
         const p = latest.current.proteins.find((x) => x.protein_id === hit.id)
-        setTooltip(p ? { x: hit.clientX, y: hit.clientY, label: p.protein_gene_name } : null)
+        setTooltip(p ? { x: hit.clientX, y: hit.clientY, label: p.protein_gene_name, proteinId: p.protein_id } : null)
         setHoverId(hit.id)
       },
       onNodeClick: (id) => {
@@ -368,24 +370,7 @@ export function Scene3D({
 
       <NetworkControls showFilters={showFilters} />
 
-      {tooltip && (
-        <div
-          style={{
-            position: 'fixed',
-            left: tooltip.x + 10,
-            top: tooltip.y - 30,
-            background: 'var(--text)',
-            color: 'var(--bg)',
-            padding: '2px 6px',
-            borderRadius: 3,
-            fontSize: 12,
-            pointerEvents: 'none',
-            zIndex: 9999,
-          }}
-        >
-          {tooltip.label}
-        </div>
-      )}
+      {tooltip && <NetworkTooltip x={tooltip.x} y={tooltip.y} label={tooltip.label} proteinId={tooltip.proteinId} />}
     </div>
   )
 }

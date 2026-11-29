@@ -9,6 +9,7 @@ import { buildStylesheet } from './cytoscapeStyles'
 import { useCanvasBackground } from './canvasBackground'
 import { useNetworkPalette } from './useNetworkPalette'
 import { NetworkLegend } from './NetworkLegend'
+import { NetworkTooltip } from './NetworkTooltip'
 import { useSearchStore } from '../searchStore'
 import { NetworkControls } from '../toolbar/NetworkControls'
 
@@ -52,6 +53,7 @@ interface TooltipState {
   x: number
   y: number
   label: string
+  proteinId: number
 }
 
 // Stylesheet is static — node colors live in data(nodeColor), edge colors in data(color).
@@ -155,7 +157,7 @@ export function CytoscapeNetwork({
     const onNodeMouseover = (e: cytoscape.EventObject) => {
       const label = e.target.data('label') as string
       const { clientX, clientY } = e.originalEvent as MouseEvent
-      setTooltip({ x: clientX, y: clientY, label })
+      setTooltip({ x: clientX, y: clientY, label, proteinId: parseInt((e.target.data('id') as string).slice(1), 10) })
       if (!preview) setHoverId(e.target.data('id') as string)
     }
 
@@ -207,17 +209,24 @@ export function CytoscapeNetwork({
     litEdges.style({ opacity: 1 })
   }, [highlight, hoverId, elements])
 
-  // Coming back from the 3D view, show the selection made there. Only on that
-  // transition: while 2D is up, Cytoscape keeps its own selection as before.
+  // Keep Cytoscape's selection in step with the page's selected protein.
   const wasHidden = useRef(hidden)
   useEffect(() => {
     const cy = cyRef.current
     const returning = wasHidden.current && !hidden
     wasHidden.current = hidden
-    if (!cy || !returning) return
-    cy.nodes(':selected').unselect()
-    if (selectedProteinId !== null) cy.getElementById(`p${selectedProteinId}`).select()
-  }, [hidden, selectedProteinId])
+    if (!cy || hidden || preview) return
+    // A selection made elsewhere (in 3D, or from a panel's shared-partner
+    // chip) shows here. A tap already selected its own node, so that is left
+    // alone, and closing a panel leaves Cytoscape's selection as it always did.
+    const node = selectedProteinId === null ? null : cy.getElementById(`p${selectedProteinId}`)
+    if (node && !node.selected()) {
+      cy.nodes(':selected').unselect()
+      node.select()
+    } else if (returning && selectedProteinId === null) {
+      cy.nodes(':selected').unselect()
+    }
+  }, [hidden, selectedProteinId, preview])
 
   // Include palette values in the key so any color change forces a fresh
   // Cytoscape mount. react-cytoscapejs patches kept-element data on prop
@@ -266,22 +275,13 @@ export function CytoscapeNetwork({
       {!preview && <NetworkControls showFilters={showFilters} />}
 
       {tooltip && (
-        <div
-          style={{
-            position: 'fixed',
-            left: tooltip.x + 10,
-            top: tooltip.y - 30,
-            background: 'var(--text)',
-            color: 'var(--bg)',
-            padding: '2px 6px',
-            borderRadius: 3,
-            fontSize: 12,
-            pointerEvents: 'none',
-            zIndex: 9999,
-          }}
-        >
-          {tooltip.label}
-        </div>
+        <NetworkTooltip
+          x={tooltip.x}
+          y={tooltip.y}
+          label={tooltip.label}
+          proteinId={tooltip.proteinId}
+          withCoexpression={!preview}
+        />
       )}
     </div>
   )
