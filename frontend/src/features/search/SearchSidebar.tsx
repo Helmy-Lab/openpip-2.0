@@ -22,6 +22,7 @@ import {
   downloadImageFile,
 } from '../../lib/download'
 import { useCanvasBackground } from './network/canvasBackground'
+import { ScoreBreakdown } from './ScoreBreakdown'
 
 // The saved network's name column (interaction_network.name) is 100 chars.
 const NAME_MAX = 100
@@ -381,6 +382,7 @@ export function SearchSidebar({
               </span>
             </div>
           </div>
+          <ScoreBreakdown visibleInteractionIds={visibleInteractionIds} />
     </Section>
   )
 

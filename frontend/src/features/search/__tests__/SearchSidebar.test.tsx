@@ -234,6 +234,7 @@ describe('SearchSidebar downloads follow the filters', () => {
       interactor_A: { protein_id: a },
       interactor_B: { protein_id: b },
       dataset_array: [],
+      interaction_category_array: { highest_category_status: 'Published', highest_order: 1 },
     })
     useSearchStore.setState({
       allProteins: [protein(1), protein(2), protein(3)] as never,
@@ -266,6 +267,7 @@ describe('SearchSidebar summary', () => {
       interactor_A: { protein_id: a },
       interactor_B: { protein_id: b },
       dataset_array: [],
+      interaction_category_array: { highest_category_status: 'Published', highest_order: 1 },
     })
     useSearchStore.setState({
       allProteins: [protein(1), protein(2), protein(3)] as never,
