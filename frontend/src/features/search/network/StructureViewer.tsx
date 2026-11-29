@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { baseAccession } from './uniprot'
+import { pdbCifUrl } from './useStructureAvailability'
 
 export interface StructureViewerProps {
   uniprotId: string
@@ -25,10 +26,6 @@ async function fetchAlphaFoldCifUrl(uniprotId: string): Promise<string | null> {
   if (!res.ok) return null
   const data = await res.json()
   return (data as Array<{ cifUrl?: string }>)?.[0]?.cifUrl ?? null
-}
-
-function pdbCifUrl(pdbId: string) {
-  return `https://files.rcsb.org/download/${pdbId.toUpperCase()}.cif`
 }
 
 function externalHref(source: 'alphafold' | 'pdb', uniprotId: string, pdbId: string | null) {

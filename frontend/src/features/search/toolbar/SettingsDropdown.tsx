@@ -4,23 +4,9 @@ import { useText } from '../../../text'
 import { useCanvasStyleStore, type CanvasColor } from '../network/canvasBackground'
 import { CanvasDropdown } from './CanvasDropdown'
 import { CanvasBackgroundPicker, LayoutOptions } from './LayoutDropdown'
-
-const HEADING: React.CSSProperties = {
-  fontSize: 11,
-  fontWeight: 600,
-  color: 'var(--text-soft)',
-  margin: '12px 0 6px',
-}
-
-const ROW: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: 8,
-  fontSize: 13,
-  color: 'var(--text)',
-  marginBottom: 5,
-}
+import { HEADING, ROW } from './panelStyles'
+import { Scene3DOptions } from './Scene3DOptions'
+import { useSearchStore } from '../searchStore'
 
 const COLORS: { key: CanvasColor; textKey: string; setting: keyof AdminSettings; fallback: string }[] = [
   { key: 'queryNode', textKey: 'search.style.queryNode', setting: 'queryNodeColor', fallback: '#e11d48' },
@@ -89,13 +75,21 @@ function GearIcon() {
 /** Layout and style behind one gear over the canvas, beside Cytoscape. */
 export function SettingsDropdown() {
   const t = useText()
+  const canvasView = useSearchStore((s) => s.canvasView)
   return (
     <CanvasDropdown label={t('search.networkSettings')} icon={<GearIcon />} width={460}>
       {/* Side by side, split by a rule, so the panel stays short over the canvas. */}
       <div style={{ display: 'flex', gap: 16 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ ...HEADING, marginTop: 0 }}>{t('search.sidebar.layout')}</div>
-          <LayoutOptions />
+          {/* In 3D, placement follows score, so Layout gives way to the 3D sections. */}
+          {canvasView === '3d' ? (
+            <Scene3DOptions />
+          ) : (
+            <>
+              <div style={{ ...HEADING, marginTop: 0 }}>{t('search.sidebar.layout')}</div>
+              <LayoutOptions />
+            </>
+          )}
         </div>
         <div style={{ borderLeft: '1px solid var(--border)' }} />
         <div style={{ flex: 1, minWidth: 0 }}>

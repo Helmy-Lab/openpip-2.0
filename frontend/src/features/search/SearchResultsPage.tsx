@@ -1,10 +1,14 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
-import { useParams } from 'react-router-dom'
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { useSearch } from '../../api/search'
 import { useSettings } from '../../api/settings'
-import { useSearchStore, selectHasResult, type ViewState } from './searchStore'
+import { useSearchStore, selectHasResult, type ViewState, type CanvasView } from './searchStore'
 import { filterProteinsAndInteractions } from './filterInteractions'
 import { CytoscapeNetwork } from './network/CytoscapeNetwork'
+import { ViewToggle } from './network/ViewToggle'
+import { useScene3D } from './network/scene3dLoader'
+import { isWebGL2Available } from './network/webgl'
+import { resolveCentre } from './network/orbitLayout'
 import { ResultTablePanel } from './tables/ResultTablePanel'
 import { OverlaySystem } from './modals/OverlaySystem'
 import { SearchSidebar } from './SearchSidebar'
@@ -35,6 +39,19 @@ const clampHeight = (h: number) => Math.min(MAX_NETWORK_H, Math.max(MIN_NETWORK_
 /** Canvas and tables split the space under the navbar 85:15 to start with. */
 const DEFAULT_NETWORK_H = clampHeight(Math.round((window.innerHeight - 56) * 0.85))
 const screenFraction = (f: number) => clampHeight(Math.round(window.innerHeight * f))
+/** Below this much room, the tables count as collapsed by the resize bar. */
+const MIN_TABLES_H = 140
+
+const SR_ONLY: React.CSSProperties = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+}
+
+const isCanvasView = (v: string | null): v is CanvasView => v === '2d' || v === '3d'
 
 interface SearchResultsPageProps {
   /** Overrides the route parameter, for a network opened from a shared view. */
@@ -59,10 +76,67 @@ export function SearchResultsPage({ term: termProp, viewState, banner, result }:
   // Removed nodes are scoped to the current search term - automatically clears on new search
   const [removed, setRemoved] = useState<{ term: string; ids: number[] }>({ term: '', ids: [] })
   const removedProteinIds = removed.term === term ? removed.ids : []
+  const [searchParams, setSearchParams] = useSearchParams()
+  const canvasView = useSearchStore((s) => s.canvasView)
+  const setCanvasView = useSearchStore((s) => s.setCanvasView)
+  const [webgl2] = useState(isWebGL2Available)
+  const scene3d = useScene3D(canvasView === '3d' && webgl2)
+  const show3d = canvasView === '3d' && scene3d.Scene3D !== null
+  const [canvasNotice, setCanvasNotice] = useState<string | null>(null)
+  const [announcement, setAnnouncement] = useState('')
+
+  // ?view=3d opens the 3D view; with no parameter the current choice stands.
+  useEffect(() => {
+    const v = searchParams.get('view')
+    if (isCanvasView(v)) useSearchStore.getState().setCanvasView(v)
+    // Read once, on arrival; afterwards the store writes the URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // The URL follows the view, replaced rather than pushed so Back still
+  // leaves the page instead of flipping views.
+  useEffect(() => {
+    const want = canvasView === '3d' ? '3d' : null
+    if (searchParams.get('view') === want) return
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (want) next.set('view', want)
+        else next.delete('view')
+        return next
+      },
+      { replace: true }
+    )
+  }, [canvasView, searchParams, setSearchParams])
+
+  // Without WebGL 2 the 3D chunk is never fetched and 2D stays up; if the
+  // chunk fails to load, 2D stays up with a notice.
+  const loadFailed = canvasView === '3d' && scene3d.failed
+  const notice = canvasNotice ?? (loadFailed ? t('search.view.loadFailed') : null)
+  const { retry: retry3d } = scene3d
+  const changeView = useCallback(
+    (v: CanvasView) => {
+      setCanvasNotice(null)
+      setCanvasView(v)
+      if (v === '3d' && loadFailed) retry3d()
+      setAnnouncement(t(v === '3d' ? 'search.view.announce3d' : 'search.view.announce2d'))
+    },
+    [setCanvasView, t, loadFailed, retry3d]
+  )
+  const dismissNotice = () => {
+    setCanvasNotice(null)
+    if (loadFailed) setCanvasView('2d')
+  }
+  const handleContextLost = useCallback(() => {
+    setCanvasView('2d')
+    setCanvasNotice(t('search.view.contextLost'))
+  }, [setCanvasView, t])
+
   const handleNodeClick = useCallback((p: Protein) => {
     setSelectedProtein(p)
     setSelectedInteraction(null)
-  }, [])
+    setAnnouncement(t('search.view.announceSelected', { gene: p.protein_gene_name || p.protein_uniprot_id }))
+  }, [t])
   const handleEdgeClick = useCallback((ix: Interaction) => {
     setSelectedInteraction(ix)
     setSelectedProtein(null)
@@ -149,24 +223,50 @@ export function SearchResultsPage({ term: termProp, viewState, banner, result }:
     if (viewState) applyViewState(viewState)
   }, [data, setSearchData, viewState, applyViewState])
 
-const { proteins: filteredProteins, interactions: filteredInteractions } = filterProteinsAndInteractions(
-    allProteins,
-    allInteractions,
-    { scoreFilter, categoryFilter, annotationFilter, filterMode, tissueFilter },
-    queryProteinIds
+  // Memoised so an unrelated store change (a highlight, a tab) does not hand
+  // the canvas new arrays and make it rebuild.
+  const removedKey = removedProteinIds.join(',')
+  const { proteins, interactions } = useMemo(() => {
+    const removedIds = removedKey ? removedKey.split(',').map(Number) : []
+    const { proteins: filteredProteins, interactions: filteredInteractions } = filterProteinsAndInteractions(
+      allProteins,
+      allInteractions,
+      { scoreFilter, categoryFilter, annotationFilter, filterMode, tissueFilter },
+      queryProteinIds
+    )
+    return {
+      proteins: removedIds.length
+        ? filteredProteins.filter((p) => !removedIds.includes(p.protein_id))
+        : filteredProteins,
+      // A removed protein takes its interactions with it, so the network, Save
+      // Network and the downloads all agree on what is shown.
+      interactions: removedIds.length
+        ? filteredInteractions.filter(
+            (i) =>
+              !removedIds.includes(i.interactor_A.protein_id) &&
+              !removedIds.includes(i.interactor_B.protein_id)
+          )
+        : filteredInteractions,
+    }
+  }, [allProteins, allInteractions, scoreFilter, categoryFilter, annotationFilter, filterMode, tissueFilter, queryProteinIds, removedKey])
+
+  const centreChoices = useMemo(
+    () => queryProteinIds.map((id) => proteins.find((p) => p.protein_id === id)).filter((p): p is Protein => !!p),
+    [queryProteinIds, proteins]
   )
-  const proteins = removedProteinIds.length
-    ? filteredProteins.filter((p) => !removedProteinIds.includes(p.protein_id))
-    : filteredProteins
-  // A removed protein takes its interactions with it, so the network, Save
-  // Network and the downloads all agree on what is shown.
-  const interactions = removedProteinIds.length
-    ? filteredInteractions.filter(
-        (i) =>
-          !removedProteinIds.includes(i.interactor_A.protein_id) &&
-          !removedProteinIds.includes(i.interactor_B.protein_id)
-      )
-    : filteredInteractions
+  const centreProteinId = useSearchStore((s) => s.centreProteinId)
+  const setCentreProteinId = useSearchStore((s) => s.setCentreProteinId)
+
+  // In 3D a click also brings the Protein Info tab into view if the resize
+  // bar has squeezed the tables shut.
+  const handleNodeClickInView = useCallback(
+    (p: Protein) => {
+      handleNodeClick(p)
+      if (window.innerHeight - 56 - networkHeight < MIN_TABLES_H) setNetworkHeight(screenFraction(0.6))
+    },
+    [handleNodeClick, networkHeight]
+  )
+  const closeSelection = useCallback(() => setSelectedProtein(null), [])
 
   const visibleInteractionIds = interactions.map((ix) => ix.interaction_id)
 
@@ -294,7 +394,7 @@ const { proteins: filteredProteins, interactions: filteredInteractions } = filte
     return (
       <>
         {/* Network - blank, with the query box in it, until something is searched */}
-        <div ref={networkRef} style={{ position: 'relative', flexShrink: 0, background: 'var(--bg)' }}>
+        <div ref={networkRef} data-network-box="" style={{ position: 'relative', flexShrink: 0, background: 'var(--bg)' }}>
           {!term ? (
             <div style={{ height: networkHeight, overflowY: 'auto' }}>{emptyPrompt}</div>
           ) : (
@@ -325,6 +425,48 @@ const { proteins: filteredProteins, interactions: filteredInteractions } = filte
               )}
             </svg>
           </button>
+          <ViewToggle
+            view={show3d ? '3d' : '2d'}
+            onChange={changeView}
+            loading={canvasView === '3d' && webgl2 && !scene3d.Scene3D && !scene3d.failed}
+            unavailable={webgl2 ? null : t('search.view.unavailable')}
+            centreChoices={centreChoices}
+            centreId={resolveCentre(allProteins, queryProteinIds, centreProteinId)}
+            onCentre={setCentreProteinId}
+          />
+          {notice && (
+            <div
+              role="status"
+              style={{
+                position: 'absolute',
+                top: 52,
+                left: '50%',
+                transform: 'translateX(-50%)',
+                zIndex: 15,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                maxWidth: 'calc(100% - 24px)',
+                padding: '6px 10px',
+                fontSize: 12,
+                color: 'var(--text)',
+                background: 'var(--surface)',
+                border: '1px solid var(--border)',
+                borderRadius: 6,
+                boxShadow: 'var(--shadow-md)',
+              }}
+            >
+              {notice}
+              <button
+                type="button"
+                className="op-btn ghost"
+                onClick={dismissNotice}
+                style={{ fontSize: 12, height: 22, padding: '0 6px' }}
+              >
+                {t('search.view.dismiss')}
+              </button>
+            </div>
+          )}
           <CytoscapeNetwork
             proteins={proteins}
             interactions={interactions}
@@ -334,7 +476,25 @@ const { proteins: filteredProteins, interactions: filteredInteractions } = filte
             onNodeClick={handleNodeClick}
             onEdgeClick={handleEdgeClick}
             showFilters={!ribbon}
+            hidden={show3d}
+            selectedProteinId={selectedProtein?.protein_id ?? null}
           />
+          {show3d && scene3d.Scene3D && (
+            <scene3d.Scene3D
+              proteins={proteins}
+              interactions={interactions}
+              queryProteinIds={queryProteinIds}
+              height={isFullscreen ? window.innerHeight : networkHeight}
+              selectedProtein={selectedProtein}
+              selectedInteraction={selectedInteraction}
+              onNodeClick={handleNodeClickInView}
+              onEdgeClick={handleEdgeClick}
+              onEscape={closeSelection}
+              onContextLost={handleContextLost}
+              showFilters={!ribbon}
+            />
+          )}
+          <div aria-live="polite" style={SR_ONLY}>{announcement}</div>
           {selectedProtein && (
             <NodeInfoPanel
               key={selectedProtein.protein_id}

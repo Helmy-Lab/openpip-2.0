@@ -131,6 +131,11 @@ export function downloadImageFile(cy: any, format: 'png' | 'jpg', bg = '#ffffff'
     format === 'png'
       ? cy.png({ output: 'base64uri', scale: 2, bg })
       : cy.jpg({ output: 'base64uri', scale: 2, quality: 0.92, bg })
+  saveImageDataUri(dataUri, format)
+}
+
+/** Save a rendered network image under the usual download name. */
+export function saveImageDataUri(dataUri: string, format: 'png' | 'jpg'): void {
   const a = document.createElement('a')
   a.href = dataUri
   a.download = buildFilename(format.toUpperCase(), format)

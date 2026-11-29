@@ -183,6 +183,8 @@ export function SearchSidebar({
   const allProteins = useSearchStore((s) => s.allProteins)
   const queryProteinIds = useSearchStore((s) => s.queryProteinIds)
   const networkCy = useSearchStore((s) => s.networkCy)
+  // Set while the 3D view is showing; 2D exports through Cytoscape.
+  const imageExporter = useSearchStore((s) => s.imageExporter)
   // The canvas's own colour when one is set; white when it follows the theme.
   const canvasBackground = useCanvasBackground() ?? undefined
   const allInteractions = useSearchStore((s) => s.allInteractions)
@@ -296,8 +298,8 @@ export function SearchSidebar({
       heading: t('search.download.group.images'),
       icon: <DownloadIcon kind="image" />,
       items: [
-        { label: t('search.download.png'), onClick: () => networkCy && downloadImageFile(networkCy, 'png', canvasBackground) },
-        { label: t('search.download.jpg'), onClick: () => networkCy && downloadImageFile(networkCy, 'jpg', canvasBackground) },
+        { label: t('search.download.png'), onClick: () => (imageExporter ? imageExporter('png') : networkCy && downloadImageFile(networkCy, 'png', canvasBackground)) },
+        { label: t('search.download.jpg'), onClick: () => (imageExporter ? imageExporter('jpg') : networkCy && downloadImageFile(networkCy, 'jpg', canvasBackground)) },
       ],
     },
     {

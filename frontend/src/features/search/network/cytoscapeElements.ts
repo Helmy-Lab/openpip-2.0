@@ -25,7 +25,7 @@ export type EdgeColorPalette = Pick<NodeEdgePalette, 'published' | 'validated' |
 const FALLBACK_COLOR = '#cccccc'
 
 /** A protein's value for one tissue, or null when absent or unparsable. */
-function tissueValue(values: Record<string, unknown> | undefined, tissue: string): number | null {
+export function tissueValue(values: Record<string, unknown> | undefined, tissue: string): number | null {
   const raw = values?.[tissue]
   if (raw === undefined || raw === null) return null
   const v = parseFloat(String(raw).trim())
@@ -107,6 +107,33 @@ export interface TissueDisplay {
   color: boolean
 }
 
+/**
+ * A node's colour and, while "Show tissue expression" is on, its diameter in
+ * px (null keeps the default). Shared by the 2D and 3D views so both draw a
+ * protein the same way.
+ */
+export function nodeAppearance(
+  protein: Protein,
+  isQuery: boolean,
+  palette: NodeEdgePalette,
+  tissueDisplay: TissueDisplay
+): { color: string; size: number | null } {
+  const { tissues } = tissueDisplay
+  // Legacy colors by the first selected tissue with a value (one at a time).
+  const specificity = tissueDisplay.color
+    ? tissues.map((t) => tissueValue(protein.tissue_specificity_array, t)).find((v) => v !== null) ?? null
+    : null
+  return {
+    color:
+      specificity !== null
+        ? specificityColor(specificity, isQuery, palette)
+        : isQuery
+          ? palette.queryNode
+          : palette.interactorNode,
+    size: tissueDisplay.size ? expressionNodeSize(protein, tissues) : null,
+  }
+}
+
 export function getEdgeColorByOrder(order: number, palette: NodeEdgePalette = DEFAULT_PALETTE): string {
   switch (order) {
     case 1: return palette.published
@@ -125,15 +152,10 @@ export function buildElements(
   tissueDisplay: TissueDisplay = { tissues: [], size: false, color: false }
 ): ElementDefinition[] {
   const querySet = new Set(queryProteinIds)
-  const { tissues } = tissueDisplay
 
   const nodes: ElementDefinition[] = proteins.map((protein) => {
     const isQuery = querySet.has(protein.protein_id)
-    // Legacy colors by the first selected tissue with a value (one at a time).
-    const specificity = tissueDisplay.color
-      ? tissues.map((t) => tissueValue(protein.tissue_specificity_array, t)).find((v) => v !== null) ?? null
-      : null
-    const size = tissueDisplay.size ? expressionNodeSize(protein, tissues) : null
+    const { color, size } = nodeAppearance(protein, isQuery, palette, tissueDisplay)
     return {
       data: {
         id: `p${protein.protein_id}`,
@@ -142,12 +164,7 @@ export function buildElements(
         // Bake node color into element data — same pattern as edge colors.
         // This guarantees the color updates when settings change without
         // relying on stylesheet hot-swap.
-        nodeColor:
-          specificity !== null
-            ? specificityColor(specificity, isQuery, palette)
-            : isQuery
-              ? palette.queryNode
-              : palette.interactorNode,
+        nodeColor: color,
         ...(size !== null && { size }),
       },
     }

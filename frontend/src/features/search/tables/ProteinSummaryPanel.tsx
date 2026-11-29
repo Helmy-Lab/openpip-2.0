@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchStore, selectStructureSource, type StructureSource } from '../searchStore'
 import { useStructureAvailability } from '../network/useStructureAvailability'
 import { StructureViewer } from '../network/StructureViewer'
 import { useUniprotEntry } from '../network/useUniprotEntry'
@@ -39,14 +40,10 @@ const STYLES = `
 export function ProteinSummaryPanel({ protein, interactions, isQueryProtein }: Props) {
   const t = useText()
   const [seqCopied, setSeqCopied] = useState(false)
-  const [structureSource, setStructureSource] = useState<'alphafold' | 'pdb'>('alphafold')
-  const [prevProteinId, setPrevProteinId] = useState(protein.protein_id)
-
-  // Reset to AlphaFold when protein changes (React render-phase pattern)
-  if (protein.protein_id !== prevProteinId) {
-    setPrevProteinId(protein.protein_id)
-    setStructureSource('alphafold')
-  }
+  // Shared with the node panel, the Protein Info tab and the 3D globe.
+  const structureSource = useSearchStore(selectStructureSource(protein.protein_id))
+  const storeSetSource = useSearchStore((st) => st.setStructureSource)
+  const setStructureSource = (source: StructureSource) => storeSetSource(protein.protein_id, source)
 
   const gene = protein.protein_gene_name || protein.protein_uniprot_id || '-'
   const uniprotId = protein.protein_uniprot_id

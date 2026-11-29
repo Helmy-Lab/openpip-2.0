@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchStore, selectStructureSource, type StructureSource } from './searchStore'
 import { useNavigate } from 'react-router-dom'
 import { useStructureAvailability } from './network/useStructureAvailability'
 import { StructureViewer } from './network/StructureViewer'
@@ -39,7 +40,10 @@ export function NodeInfoPanel({
   const gene = protein.protein_gene_name || protein.protein_uniprot_id || '-'
 
   const [viewerOpen, setViewerOpen] = useState(false)
-  const [structureSource, setStructureSource] = useState<'alphafold' | 'pdb'>('alphafold')
+  // Shared with the node panel, the Protein Info tab and the 3D globe.
+  const structureSource = useSearchStore(selectStructureSource(protein.protein_id))
+  const storeSetSource = useSearchStore((st) => st.setStructureSource)
+  const setStructureSource = (source: StructureSource) => storeSetSource(protein.protein_id, source)
 
   const { pdbId, loading: pdbLoading, error: pdbError } = useStructureAvailability(
     protein.protein_uniprot_id
@@ -72,6 +76,7 @@ export function NodeInfoPanel({
 
   return (
     <div
+      data-canvas-overlay=""
       style={{
         position: 'absolute',
         top: 12,

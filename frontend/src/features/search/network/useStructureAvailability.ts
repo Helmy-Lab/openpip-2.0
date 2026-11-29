@@ -35,6 +35,11 @@ async function fetchBestPdbId(uniprotId: string): Promise<string | null> {
   return data.result_set?.[0]?.identifier?.trim() || null
 }
 
+/** The mmCIF for an RCSB entry; what Mol* and the 3D globe both load. */
+export function pdbCifUrl(pdbId: string) {
+  return `https://files.rcsb.org/download/${pdbId.toUpperCase()}.cif`
+}
+
 export function useStructureAvailability(uniprotId: string): {
   pdbId: string | null
   loading: boolean

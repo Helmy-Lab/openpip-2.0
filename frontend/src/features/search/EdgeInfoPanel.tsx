@@ -90,6 +90,7 @@ export function EdgeInfoPanel({ interaction, onClose }: EdgeInfoPanelProps) {
 
   return (
     <div
+      data-canvas-overlay=""
       style={{
         position: 'absolute',
         top: 12,

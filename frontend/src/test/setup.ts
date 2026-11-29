@@ -19,6 +19,16 @@ if (!('IntersectionObserver' in globalThis)) {
   vi.stubGlobal('IntersectionObserver', NoopIntersectionObserver)
 }
 
+// The canvas controls watch their box's size; under test it never changes.
+if (!('ResizeObserver' in globalThis)) {
+  class NoopResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  vi.stubGlobal('ResizeObserver', NoopResizeObserver)
+}
+
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {}
 }

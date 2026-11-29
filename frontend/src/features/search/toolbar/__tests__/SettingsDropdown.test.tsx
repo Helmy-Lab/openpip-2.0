@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { screen, fireEvent } from '@testing-library/react'
 import { renderWithProviders } from '../../../../test/renderWithProviders'
 import { SettingsDropdown } from '../SettingsDropdown'
@@ -26,5 +26,50 @@ describe('SettingsDropdown', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset all' }))
     expect(useCanvasStyleStore.getState().style).toEqual({})
     expect(useCanvasBackgroundStore.getState().override).toBeNull()
+  })
+
+  describe('in 3D', () => {
+    beforeEach(() => {
+      useSearchStore.getState().reset()
+      useAuthStore.setState({ isLoggedIn: false, isAdmin: false, token: null })
+    })
+
+    const open = () => {
+      renderWithProviders(<SettingsDropdown />)
+      fireEvent.click(screen.getByRole('button', { name: 'Network settings' }))
+    }
+
+    it('shows Layout in 2D and none of the 3D sections', () => {
+      open()
+      expect(screen.getByText('Layout')).toBeInTheDocument()
+      expect(screen.queryByText('Camera')).toBeNull()
+    })
+
+    it('swaps Layout for Height, Camera and Show, keeping the colours', () => {
+      useSearchStore.getState().setCanvasView('3d')
+      open()
+      expect(screen.queryByText('Layout')).toBeNull()
+      expect(screen.getByRole('radiogroup', { name: 'Height' })).toBeInTheDocument()
+      expect(screen.getByText('Camera')).toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: 'Confidence rings' })).toBeChecked()
+      expect(screen.getByText('Nodes')).toBeInTheDocument()
+    })
+
+    it('offers tissue heights only once a tissue is picked in the sidebar', () => {
+      useSearchStore.getState().setCanvasView('3d')
+      open()
+      expect(screen.getByRole('radio', { name: 'Tissue specificity' })).toBeDisabled()
+      expect(screen.getByText(/Pick a tissue under Tissue expression/)).toBeInTheDocument()
+    })
+
+    it('turns height on from a picked tissue, and the camera presets set the store', () => {
+      useSearchStore.getState().setCanvasView('3d')
+      useSearchStore.getState().setTissueFilter('liver', true)
+      open()
+      fireEvent.click(screen.getByRole('radio', { name: 'Tissue expression' }))
+      expect(useSearchStore.getState().heightMode).toBe('expression')
+      fireEvent.click(screen.getByRole('button', { name: 'Top' }))
+      expect(useSearchStore.getState().cameraPreset).toBe('top')
+    })
   })
 })

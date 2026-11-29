@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { useSearchStore, captureViewState } from './searchStore'
+import { useSearchStore, captureViewState, selectStructureSource } from './searchStore'
 
 describe('view state', () => {
   beforeEach(() => useSearchStore.getState().reset())
@@ -27,6 +27,22 @@ describe('view state', () => {
     expect(restored.categoryFilter.Published).toBe(false)
     expect(restored.highlight).toEqual({ term: 'apoptosis', genes: ['TP53'] })
     expect(restored.activeTableTab).toBe('interactors')
+  })
+
+  it('carries the 2D/3D choice in saved and shared views', () => {
+    useSearchStore.getState().setCanvasView('3d')
+    const saved = captureViewState()
+    expect(saved.canvasView).toBe('3d')
+    useSearchStore.getState().reset()
+    expect(useSearchStore.getState().canvasView).toBe('2d')
+    useSearchStore.getState().applyViewState(saved)
+    expect(useSearchStore.getState().canvasView).toBe('3d')
+  })
+
+  it('keeps the AlphaFold/PDB choice for the protein it was made on only', () => {
+    useSearchStore.getState().setStructureSource(7, 'pdb')
+    expect(selectStructureSource(7)(useSearchStore.getState())).toBe('pdb')
+    expect(selectStructureSource(8)(useSearchStore.getState())).toBe('alphafold')
   })
 
   it('leaves the loaded network alone', () => {
