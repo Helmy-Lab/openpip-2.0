@@ -46,6 +46,8 @@ export class LabelLayer {
   readonly el: HTMLDivElement
   private items = new Map<string, Item>()
   private order: Item[] = []
+  /** Labels that win every collision for now: the hovered and selected nodes. */
+  private boost = new Set<string>()
 
   constructor(parent: HTMLElement) {
     this.el = document.createElement('div')
@@ -80,7 +82,17 @@ export class LabelLayer {
       }
       item.spec = spec
     }
-    this.order = [...this.items.values()].sort((a, b) => b.spec.priority - a.spec.priority)
+    this.sort()
+  }
+
+  setBoost(ids: string[]) {
+    this.boost = new Set(ids)
+    this.sort()
+  }
+
+  private sort() {
+    const rank = (i: Item) => (this.boost.has(i.spec.id) ? 1 : 0)
+    this.order = [...this.items.values()].sort((a, b) => rank(b) - rank(a) || b.spec.priority - a.spec.priority)
   }
 
   update(place: (id: string) => LabelPlacement | null, blocked: Rect[], width: number, height: number) {

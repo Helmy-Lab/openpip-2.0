@@ -241,6 +241,8 @@ export function Scene3D({
       background: resolveColour(canvasBackground ?? 'var(--bg)', dark ? '#0f172a' : '#ffffff'),
       line: cssVar('--text-soft', '#94a3b8'),
       neutral: cssVar('--text-muted', '#64748b'),
+      ink: cssVar('--text', dark ? '#e2e8f0' : '#0f172a'),
+      dark,
     })
   }, [canvasBackground, dark, settings])
 
@@ -267,6 +269,7 @@ export function Scene3D({
 
   useEffect(() => {
     sceneRef.current?.setEmphasis(emphasisFor(highlight, hoverId, proteins, interactions))
+    sceneRef.current?.setHover(hoverId)
   }, [highlight, hoverId, proteins, interactions])
 
   // Selection: framing first moves clear of the panel that is opening, then

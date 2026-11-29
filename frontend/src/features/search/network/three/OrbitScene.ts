@@ -33,7 +33,7 @@ import { Line2 } from 'three/addons/lines/Line2.js'
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js'
 import { LabelLayer, type LabelPlacement, type LabelSpec } from './labels'
 import { pickEdge, pickNode, SLOP, type Rect, type ScreenEdge, type ScreenNode } from './picking'
-import { buildBackbone, buildGlobeShell } from './globe'
+import { buildBackbone, GlobeShell } from './globe'
 import type { CaTrace } from './mmcifCa'
 import type { CameraPreset } from '../../searchStore'
 
@@ -55,6 +55,7 @@ export interface SceneNode {
 
 export interface SceneEdge {
   id: number
+  /** a === b for a protein that interacts with itself; drawn as a loop, as in 2D. */
   a: number
   b: number
   color: string
@@ -77,8 +78,10 @@ export interface SceneTheme {
   line: string
   /** The PDB backbone. */
   neutral: string
+  /** The theme's text colour; the globe's rings. */
+  ink: string
+  dark: boolean
 }
-
 
 export type GlobeContent =
   | { status: 'loading'; message: string }
@@ -106,8 +109,13 @@ const POLAR: Record<CameraPreset, number> = {
 /** 2D dims to opacity 0.2; mixing 80% of the way to the background matches it. */
 const DIM = 0.8
 const GLOBE_DIM = 0.88
+/** How much of a node is left while it sits between the camera and a globe. */
+const NEAR_OPACITY = 0.12
 const FLIGHT_MS = 650
 const CLICK_SLOP = 5
+/** Radians of globe turn per px dragged. */
+const TURN = 0.008
+const LOOP_SEGMENTS = 18
 
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
 
@@ -140,6 +148,7 @@ export class OrbitScene {
   private readonly labels: LabelLayer
   private readonly data = new Group()
   private readonly ring: Line2
+  private readonly ringMaterial: LineMaterial
   private readonly ro: ResizeObserver
   private readonly reducedMotion: boolean
 
@@ -155,13 +164,17 @@ export class OrbitScene {
   private nodeIndex = new Map<number, number>()
   private nodeRadius: number[] = []
   private nodeMesh: InstancedMesh | null = null
+  /** Nodes between the camera and an open globe, drawn faint here instead. */
+  private fadeMesh: InstancedMesh | null = null
   private baseColors: Color[] = []
   private edges: SceneEdge[] = []
-  private edgeBatches: { mesh: LineSegments2; edges: SceneEdge[] }[] = []
+  /** Per category: the batch, and which edge each of its segments belongs to. */
+  private edgeBatches: { mesh: LineSegments2; owners: SceneEdge[] }[] = []
   private selectedEdgeLine: LineSegments2 | null = null
   private lineMaterials: LineMaterial[] = []
   private decor: (LineBasicMaterial | LineDashedMaterial | PointsMaterial)[] = []
   private labelPos = new Map<string, Vector3>()
+  private labelSpecs: LabelSpec[] = []
   private extent = 1
   private yExtent = 0
   private worldPerPx = 1
@@ -169,16 +182,16 @@ export class OrbitScene {
   private lit: { nodes: Set<number> | null; edges: Set<number> | null } = { nodes: null, edges: null }
   private selectedNode: number | null = null
   private selectedEdge: number | null = null
-  private theme: SceneTheme = { background: '#ffffff', line: '#999999', neutral: '#888888' }
+  private hoverNode: number | null = null
+  private theme: SceneTheme = { background: '#ffffff', line: '#999999', neutral: '#888888', ink: '#111111', dark: false }
   private bg = new Color('#ffffff')
 
-  private readonly ringMaterial: LineMaterial
-  private globe: { id: number; radius: number; group: Group; distance: number } | null = null
-  /** With a globe open: nodes between it and the camera, hidden so they do not block it. */
-  private near = new Set<number>()
+  private globe: { id: number; shell: GlobeShell; distance: number } | null = null
   private globeMessage: string | null = null
+  private near = new Set<number>()
 
   private down: { x: number; y: number; type: string } | null = null
+  private turning: { x: number; y: number } | null = null
   private hoverFrame = 0
 
   constructor(
@@ -194,7 +207,7 @@ export class OrbitScene {
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
     // Matte shading: an even ambient plus one light riding on the camera, so
-    // the lit side always faces the viewer. Nothing glows.
+    // the lit side always faces the viewer.
     this.scene.add(new AmbientLight(0xffffff, 1.7))
     const key = new DirectionalLight(0xffffff, 1.4)
     key.position.set(0.4, 1, 1)
@@ -207,8 +220,8 @@ export class OrbitScene {
     for (let k = 0; k <= 64; k++) circle.push(Math.cos((k / 64) * Math.PI * 2), Math.sin((k / 64) * Math.PI * 2), 0)
     const ringGeometry = new LineGeometry()
     ringGeometry.setPositions(circle)
-    const ringMaterial = new LineMaterial({ color: '#ffff00', linewidth: 2 })
-    this.ring = new Line2(ringGeometry, ringMaterial)
+    this.ringMaterial = new LineMaterial({ color: '#ffff00', linewidth: 2 })
+    this.ring = new Line2(ringGeometry, this.ringMaterial)
     this.ring.visible = false
     this.scene.add(this.ring)
 
@@ -224,7 +237,6 @@ export class OrbitScene {
     canvas.addEventListener('pointerleave', this.onPointerLeave)
     canvas.addEventListener('webglcontextlost', this.onContextLost)
 
-    this.ringMaterial = ringMaterial
     this.ro = new ResizeObserver(() => this.resize())
     this.ro.observe(container)
     this.resize()
@@ -244,8 +256,8 @@ export class OrbitScene {
     this.edgeBatches = []
     this.selectedEdgeLine = null
     this.labelPos.clear()
-
     this.near = new Set()
+
     this.nodes = data.nodes
     this.edges = data.edges
     this.nodeIndex = new Map(data.nodes.map((n, i) => [n.id, i]))
@@ -253,25 +265,30 @@ export class OrbitScene {
     this.yExtent = data.axis ? Math.max(Math.abs(data.axis.min), Math.abs(data.axis.max)) : 0
     // One world unit per px at the default framing, so 36 px stays 36 px.
     this.worldPerPx = this.visibleHeightAt(this.fitDistance()) / this.height
-    const pos = (id: number) => {
-      const n = this.nodes[this.nodeIndex.get(id)!]
-      return new Vector3(n.x, n.y, n.z)
-    }
 
-    // Nodes: one instanced mesh.
+    // Nodes: one instanced mesh, plus a faint copy for nodes near a globe.
     this.nodeRadius = data.nodes.map((n) => ((n.sizePx ?? NODE_PX) / 2) * this.worldPerPx)
     this.baseColors = data.nodes.map((n) => new Color(n.color))
+    this.nodeMesh = null
+    this.fadeMesh = null
     if (data.nodes.length) {
-      const mesh = new InstancedMesh(new SphereGeometry(1, 24, 16), new MeshLambertMaterial(), data.nodes.length)
+      const sphere = new SphereGeometry(1, 24, 16)
+      const mesh = new InstancedMesh(sphere, new MeshLambertMaterial(), data.nodes.length)
       mesh.instanceMatrix.setUsage(DynamicDrawUsage)
-      data.nodes.forEach((n, i) => {
+      data.nodes.forEach((_, i) => {
         mesh.setMatrixAt(i, this.nodeMatrix(i))
         mesh.setColorAt(i, this.baseColors[i])
       })
       this.nodeMesh = mesh
-      this.data.add(mesh)
-    } else {
-      this.nodeMesh = null
+      const fade = new InstancedMesh(
+        sphere.clone(),
+        new MeshLambertMaterial({ transparent: true, opacity: NEAR_OPACITY, depthWrite: false }),
+        data.nodes.length
+      )
+      fade.instanceMatrix.setUsage(DynamicDrawUsage)
+      fade.count = 0
+      this.fadeMesh = fade
+      this.data.add(mesh, fade)
     }
 
     // Edges: one batch per category, 2 px at 0.8 opacity like 2D.
@@ -281,13 +298,25 @@ export class OrbitScene {
       byGroup.set(e.group, [...(byGroup.get(e.group) ?? []), e])
     }
     for (const edges of [...byGroup.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v)) {
+      const positions: number[] = []
+      const colors: number[] = []
+      const owners: SceneEdge[] = []
+      for (const e of edges) {
+        const seg = this.edgeSegments(e)
+        const c = new Color(e.color).toArray()
+        for (let k = 0; k < seg.length; k += 6) {
+          positions.push(...seg.slice(k, k + 6))
+          colors.push(...c, ...c)
+          owners.push(e)
+        }
+      }
       const geometry = new LineSegmentsGeometry()
-      geometry.setPositions(edges.flatMap((e) => [...pos(e.a).toArray(), ...pos(e.b).toArray()]))
-      geometry.setColors(edges.flatMap((e) => { const c = new Color(e.color).toArray(); return [...c, ...c] }))
+      geometry.setPositions(positions)
+      geometry.setColors(colors)
       const material = this.lineMaterial(2, 0.8)
       material.vertexColors = true
       const mesh = new LineSegments2(geometry, material)
-      this.edgeBatches.push({ mesh, edges })
+      this.edgeBatches.push({ mesh, owners })
       this.data.add(mesh)
     }
 
@@ -337,7 +366,7 @@ export class OrbitScene {
     }
 
     for (const n of data.nodes) this.labelPos.set(`n:${n.id}`, new Vector3(n.x, n.y, n.z))
-    const specs: LabelSpec[] = [
+    this.labelSpecs = [
       ...data.nodes.map((n) => ({ id: `n:${n.id}`, text: n.label, kind: 'node' as const, priority: n.priority })),
       ...data.rings.map((r, i) => ({ id: `ring:${i}`, text: r.label, kind: 'ring' as const, priority: -1 })),
       ...(data.axis
@@ -347,24 +376,21 @@ export class OrbitScene {
           ]
         : []),
     ]
-    this.labelSpecs = specs
-    this.labels.setLabels(this.globeLabelSpecs())
 
     if (this.globe && !this.nodeIndex.has(this.globe.id)) this.closeGlobe(false)
     if (this.globe) {
       // Height may have moved it; the globe follows its node.
       const n = this.nodes[this.nodeIndex.get(this.globe.id)!]
-      this.globe.group.position.set(n.x, n.y, n.z)
-      this.labelPos.set('globe', this.globe.group.position.clone())
+      this.globe.shell.group.position.set(n.x, n.y, n.z)
+      this.labelPos.set('globe', this.globe.shell.group.position.clone())
     }
+    this.labels.setLabels(this.currentLabelSpecs())
     this.applyColours()
     this.updateSelectedEdge()
     this.requestRender()
   }
 
-  private labelSpecs: LabelSpec[] = []
-
-  private globeLabelSpecs(): LabelSpec[] {
+  private currentLabelSpecs(): LabelSpec[] {
     return this.globe && this.globeMessage
       ? [...this.labelSpecs, { id: 'globe', text: this.globeMessage, kind: 'globe', priority: 2e9 }]
       : this.labelSpecs
@@ -375,6 +401,37 @@ export class OrbitScene {
     const hidden = this.globe?.id === n.id || this.near.has(n.id)
     const r = hidden ? 1e-6 : this.nodeRadius[i]
     return new Matrix4().compose(new Vector3(n.x, n.y, n.z), new Quaternion(), new Vector3(r, r, r))
+  }
+
+  /**
+   * An edge as line segments: one straight segment, or for a protein that
+   * interacts with itself a loop standing out from the node, as 2D draws it.
+   */
+  private edgeSegments(e: SceneEdge): number[] {
+    const ia = this.nodeIndex.get(e.a)!
+    const a = this.nodes[ia]
+    if (e.a !== e.b) {
+      const b = this.nodes[this.nodeIndex.get(e.b)!]
+      return [a.x, a.y, a.z, b.x, b.y, b.z]
+    }
+    const r = this.nodeRadius[ia]
+    const out = new Vector3(a.x, 0, a.z)
+    if (out.lengthSq() < 1e-6) out.set(1, 0, 0)
+    out.normalize()
+    // The loop sits up and out from the node, through its rim, standing in
+    // the plane the preset cameras look at, so it reads as a loop from the
+    // default views rather than edge-on.
+    const dir = new Vector3(out.x, 1, 0).normalize()
+    const centre = new Vector3(a.x, a.y, a.z).addScaledVector(dir, r * 1.15)
+    const loopR = r * 0.75
+    const pts: Vector3[] = []
+    for (let k = 0; k <= LOOP_SEGMENTS; k++) {
+      const t = (k / LOOP_SEGMENTS) * Math.PI * 2
+      pts.push(centre.clone().add(new Vector3(Math.cos(t) * loopR, Math.sin(t) * loopR, 0)))
+    }
+    const seg: number[] = []
+    for (let k = 0; k < LOOP_SEGMENTS; k++) seg.push(...pts[k].toArray(), ...pts[k + 1].toArray())
+    return seg
   }
 
   private lineMaterial(width: number, opacity: number): LineMaterial {
@@ -396,8 +453,21 @@ export class OrbitScene {
   setSelection(nodeId: number | null, edgeId: number | null) {
     this.selectedNode = nodeId
     this.selectedEdge = edgeId
+    this.updateBoost()
     this.updateSelectedEdge()
     this.requestRender()
+  }
+
+  /** The hovered node's name wins any label collision while it is hovered. */
+  setHover(nodeId: number | null) {
+    if (this.hoverNode === nodeId) return
+    this.hoverNode = nodeId
+    this.updateBoost()
+    this.requestRender()
+  }
+
+  private updateBoost() {
+    this.labels.setBoost([this.hoverNode, this.selectedNode].filter((x) => x !== null).map((id) => `n:${id}`))
   }
 
   setTheme(theme: SceneTheme) {
@@ -406,6 +476,7 @@ export class OrbitScene {
     this.renderer.setClearColor(this.bg)
     const line = new Color(theme.line)
     for (const m of this.decor) m.color.copy(line)
+    this.globe?.shell.setLook(theme)
     this.applyColours()
     this.requestRender()
   }
@@ -427,11 +498,11 @@ export class OrbitScene {
       this.nodes.forEach((n, i) => mesh.setColorAt(i, mixSrgb(c, this.baseColors[i], this.bg, this.nodeDim(n.id))))
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     }
-    for (const { mesh: line, edges } of this.edgeBatches) {
+    for (const { mesh: line, owners } of this.edgeBatches) {
       const attr = line.geometry.attributes.instanceColorStart as InterleavedBufferAttribute
       const arr = attr.data.array as Float32Array
       const c = new Color()
-      edges.forEach((e, i) => {
+      owners.forEach((e, i) => {
         mixSrgb(c, new Color(e.color), this.bg, this.edgeDim(e))
         c.toArray(arr, i * 6)
         c.toArray(arr, i * 6 + 3)
@@ -449,10 +520,8 @@ export class OrbitScene {
     }
     const e = this.edges.find((x) => x.id === this.selectedEdge)
     if (!e || !this.nodeIndex.has(e.a) || !this.nodeIndex.has(e.b)) return
-    const a = this.nodes[this.nodeIndex.get(e.a)!]
-    const b = this.nodes[this.nodeIndex.get(e.b)!]
     const g = new LineSegmentsGeometry()
-    g.setPositions([a.x, a.y, a.z, b.x, b.y, b.z])
+    g.setPositions(this.edgeSegments(e))
     const m = this.lineMaterial(4, 1)
     m.color.set(e.color)
     this.selectedEdgeLine = new LineSegments2(g, m)
@@ -489,13 +558,12 @@ export class OrbitScene {
     const sz = Math.sin(polar)
     const fits = (d: number) =>
       pts.every(([x, y, z]) => {
-        const rx = x
         const ry = y - cy * d
         const rz = z - sz * d
         const depth = -(ry * cy + rz * sz)
         if (depth <= 0) return false
         const up = ry * sz - rz * cy
-        return Math.abs(rx) / depth <= tanH && Math.abs(up) / depth <= tanV
+        return Math.abs(x) / depth <= tanH && Math.abs(up) / depth <= tanV
       })
     let lo = this.extent * 0.2
     let hi = this.extent * 60
@@ -508,10 +576,9 @@ export class OrbitScene {
   }
 
   private presetPose(preset: CameraPreset): [Vector3, Vector3] {
-    const d = this.fitDistance()
+    const d = this.fitDistance(POLAR[preset])
     const polar = POLAR[preset]
-    const target = new Vector3(0, 0, 0)
-    return [new Vector3(0, Math.cos(polar) * d, Math.sin(polar) * d), target]
+    return [new Vector3(0, Math.cos(polar) * d, Math.sin(polar) * d), new Vector3(0, 0, 0)]
   }
 
   /** Fly to a preset framing of the whole network. */
@@ -573,7 +640,8 @@ export class OrbitScene {
 
   /**
    * Open the selected protein as a glass globe and fly to it, or (null) fly
-   * back to where the camera was before.
+   * back to where the camera was before. While a globe is open, dragging turns
+   * the globe, not the camera; scrolling still zooms.
    */
   setGlobe(id: number | null) {
     if (id === null) {
@@ -587,15 +655,16 @@ export class OrbitScene {
     else this.home = [this.camera.position.clone(), this.controls.target.clone()]
     const n = this.nodes[i]
     const radius = this.nodeRadius[i] * 2.6
-    const group = new Group()
-    group.position.set(n.x, n.y, n.z)
-    group.add(buildGlobeShell(radius, n.color))
-    this.scene.add(group)
+    const shell = new GlobeShell(radius, n.color, this.theme)
+    shell.group.position.set(n.x, n.y, n.z)
+    this.scene.add(shell.group)
     const v = (FOV * Math.PI) / 180
     // The globe fills a little over half of the free area.
     const fit = Math.min(v, 2 * Math.atan(Math.tan(v / 2) * (this.freeWidth() / this.height)))
     const distance = radius / Math.sin(fit / 2) / 0.55
-    this.globe = { id, radius, group, distance }
+    this.globe = { id, shell, distance }
+    this.controls.enableRotate = false
+    this.controls.enablePan = false
     this.nodeMesh?.setMatrixAt(i, this.nodeMatrix(i))
     if (this.nodeMesh) this.nodeMesh.instanceMatrix.needsUpdate = true
     const target = new Vector3(n.x, n.y, n.z)
@@ -606,49 +675,76 @@ export class OrbitScene {
 
   setGlobeContent(content: GlobeContent) {
     if (!this.globe) return
-    const { group, radius } = this.globe
-    while (group.children.length > 1) {
-      const child = group.children[1]
-      group.remove(child)
-      disposeTree(child)
-    }
+    const { shell } = this.globe
     if (content.status === 'ready') {
-      group.add(buildBackbone(content.trace, radius, content.colour, this.theme.neutral))
+      shell.setBackbone(buildBackbone(content.trace, shell.radius, content.colour, this.theme.neutral))
       this.globeMessage = null
     } else {
+      shell.setBackbone(null)
       this.globeMessage = content.message
     }
-    this.labelPos.set('globe', group.position.clone())
-    this.labels.setLabels(this.globeLabelSpecs())
+    this.labelPos.set('globe', shell.group.position.clone())
+    this.labels.setLabels(this.currentLabelSpecs())
     this.requestRender()
   }
 
   private closeGlobe(flyBack: boolean) {
     if (!this.globe) return
-    const { id, group } = this.globe
-    this.scene.remove(group)
-    disposeTree(group)
+    const { id, shell } = this.globe
+    this.scene.remove(shell.group)
+    disposeTree(shell.group)
     this.globe = null
     this.globeMessage = null
-    const hidden = [...this.near]
+    this.turning = null
+    this.controls.enableRotate = true
+    this.controls.enablePan = true
+    const restore = [id, ...this.near]
     this.near = new Set()
+    if (this.fadeMesh) this.fadeMesh.count = 0
     if (this.nodeMesh) {
-      for (const nid of hidden) {
+      for (const nid of restore) {
         const k = this.nodeIndex.get(nid)
         if (k !== undefined) this.nodeMesh.setMatrixAt(k, this.nodeMatrix(k))
       }
       this.nodeMesh.instanceMatrix.needsUpdate = true
     }
     this.labels.setLabels(this.labelSpecs)
-    const i = this.nodeIndex.get(id)
-    if (i !== undefined && this.nodeMesh) {
-      this.nodeMesh.setMatrixAt(i, this.nodeMatrix(i))
-      this.nodeMesh.instanceMatrix.needsUpdate = true
-    }
     if (flyBack && this.home) this.flyTo(this.home, true)
     this.home = null
     this.applyColours()
     this.requestRender()
+  }
+
+  /** Nodes between the camera and the open globe fade right down so they do not block it. */
+  private updateNear() {
+    const globe = this.globe!
+    const cam = this.camera.position
+    const limit = cam.distanceTo(globe.shell.group.position) - globe.shell.radius
+    const near = new Set<number>()
+    for (const n of this.nodes) {
+      if (n.id !== globe.id && cam.distanceTo(new Vector3(n.x, n.y, n.z)) < limit) near.add(n.id)
+    }
+    const changed = near.size !== this.near.size || [...near].some((id) => !this.near.has(id))
+    if (!changed || !this.nodeMesh || !this.fadeMesh) return
+    const was = this.near
+    this.near = near
+    for (const id of new Set([...was, ...near])) {
+      const k = this.nodeIndex.get(id)!
+      this.nodeMesh.setMatrixAt(k, this.nodeMatrix(k))
+    }
+    this.nodeMesh.instanceMatrix.needsUpdate = true
+    let slot = 0
+    for (const id of near) {
+      const k = this.nodeIndex.get(id)!
+      const n = this.nodes[k]
+      const r = this.nodeRadius[k]
+      this.fadeMesh.setMatrixAt(slot, new Matrix4().compose(new Vector3(n.x, n.y, n.z), new Quaternion(), new Vector3(r, r, r)))
+      this.fadeMesh.setColorAt(slot, this.baseColors[k])
+      slot++
+    }
+    this.fadeMesh.count = slot
+    this.fadeMesh.instanceMatrix.needsUpdate = true
+    if (this.fadeMesh.instanceColor) this.fadeMesh.instanceColor.needsUpdate = true
   }
 
   // ------------------------------------------------------------- render
@@ -674,28 +770,11 @@ export class OrbitScene {
     if (more) this.requestRender()
   }
 
-  /** Hide whatever sits between the camera and the open globe. */
-  private updateNear() {
-    const globe = this.globe!
-    const cam = this.camera.position
-    const limit = cam.distanceTo(globe.group.position) - globe.radius
-    const near = new Set<number>()
-    for (const n of this.nodes) {
-      if (n.id !== globe.id && cam.distanceTo(new Vector3(n.x, n.y, n.z)) < limit) near.add(n.id)
-    }
-    const changed = near.size !== this.near.size || [...near].some((id) => !this.near.has(id))
-    if (!changed || !this.nodeMesh) return
-    const was = this.near
-    this.near = near
-    for (const id of new Set([...was, ...near])) this.nodeMesh.setMatrixAt(this.nodeIndex.get(id)!, this.nodeMatrix(this.nodeIndex.get(id)!))
-    this.nodeMesh.instanceMatrix.needsUpdate = true
-  }
-
   private draw() {
     const sel = this.selectedNode === null ? undefined : this.nodeIndex.get(this.selectedNode)
     if (sel !== undefined) {
       const n = this.nodes[sel]
-      const r = this.globe?.id === n.id ? this.globe.radius : this.nodeRadius[sel]
+      const r = this.globe?.id === n.id ? this.globe.shell.radius : this.nodeRadius[sel]
       const pos = new Vector3(n.x, n.y, n.z)
       // One world unit at this depth in px, so the ring hugs the outline.
       const px = this.visibleHeightAt(this.camera.position.distanceTo(pos)) / this.height
@@ -726,12 +805,12 @@ export class OrbitScene {
       const nodeId = Number(id.slice(2))
       if (this.globe?.id === nodeId) {
         // The name sits on top of the globe rather than in the middle of it.
-        const top = this.project(world.clone().add(new Vector3(0, this.globe.radius * 1.15, 0)))
+        const top = this.project(world.clone().add(new Vector3(0, this.globe.shell.radius * 1.15, 0)))
         return { ...top, opacity: 1 }
       }
-      const dim = this.near.has(nodeId) ? 1 : this.nodeDim(nodeId)
       // Dimmed 80% toward the background is 2D's opacity 0.2.
-      return { ...this.project(world), opacity: 1 - dim }
+      const opacity = this.near.has(nodeId) ? NEAR_OPACITY : 1 - this.nodeDim(nodeId)
+      return { ...this.project(world), opacity }
     }
     if (this.globe && id !== 'globe') return { ...this.project(world), opacity: 0.25 }
     return { ...this.project(world), opacity: 1 }
@@ -743,11 +822,12 @@ export class OrbitScene {
     const out: ScreenNode[] = []
     const k = this.height / this.visibleHeightAt(1)
     this.nodes.forEach((n, i) => {
+      if (this.near.has(n.id)) return
       const w = new Vector3(n.x, n.y, n.z)
       const p = this.project(w)
       if (!p.onScreen) return
       const depth = this.camera.position.distanceTo(w)
-      const radius = this.globe?.id === n.id ? this.globe.radius : this.nodeRadius[i]
+      const radius = this.globe?.id === n.id ? this.globe.shell.radius : this.nodeRadius[i]
       out.push({ id: n.id, x: p.x, y: p.y, r: (radius / depth) * k, depth })
     })
     return out
@@ -756,13 +836,13 @@ export class OrbitScene {
   private screenEdges(): ScreenEdge[] {
     const out: ScreenEdge[] = []
     for (const e of this.edges) {
-      const ia = this.nodeIndex.get(e.a)
-      const ib = this.nodeIndex.get(e.b)
-      if (ia === undefined || ib === undefined) continue
-      const a = this.project(new Vector3(this.nodes[ia].x, this.nodes[ia].y, this.nodes[ia].z))
-      const b = this.project(new Vector3(this.nodes[ib].x, this.nodes[ib].y, this.nodes[ib].z))
-      if (!a.onScreen || !b.onScreen) continue
-      out.push({ id: e.id, ax: a.x, ay: a.y, bx: b.x, by: b.y })
+      if (!this.nodeIndex.has(e.a) || !this.nodeIndex.has(e.b)) continue
+      const seg = this.edgeSegments(e)
+      for (let k = 0; k < seg.length; k += 6) {
+        const a = this.project(new Vector3(seg[k], seg[k + 1], seg[k + 2]))
+        const b = this.project(new Vector3(seg[k + 3], seg[k + 4], seg[k + 5]))
+        if (a.onScreen && b.onScreen) out.push({ id: e.id, ax: a.x, ay: a.y, bx: b.x, by: b.y })
+      }
     }
     return out
   }
@@ -773,11 +853,31 @@ export class OrbitScene {
   }
 
   private readonly onPointerDown = (e: PointerEvent) => {
-    this.down = { ...this.local(e), type: e.pointerType }
+    const at = this.local(e)
+    this.down = { ...at, type: e.pointerType }
+    if (this.globe && e.button === 0) {
+      this.turning = at
+      this.canvas.setPointerCapture?.(e.pointerId)
+    }
     this.callbacks.onHover(null)
   }
 
   private readonly onPointerMove = (e: PointerEvent) => {
+    if (this.turning && this.globe && e.buttons !== 0) {
+      // Turn the globe about the screen's axes: across turns it left/right,
+      // up and down tips it toward or away from the viewer.
+      const { x, y } = this.local(e)
+      const dx = x - this.turning.x
+      const dy = y - this.turning.y
+      this.turning = { x, y }
+      const up = new Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion)
+      const right = new Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion)
+      const holder = this.globe.shell.holder
+      holder.quaternion.premultiply(new Quaternion().setFromAxisAngle(up, dx * TURN))
+      holder.quaternion.premultiply(new Quaternion().setFromAxisAngle(right, dy * TURN))
+      this.requestRender()
+      return
+    }
     if (e.buttons !== 0 || e.pointerType === 'touch') return
     const { clientX, clientY } = e
     const { x, y } = this.local(e)
@@ -791,6 +891,7 @@ export class OrbitScene {
   private readonly onPointerUp = (e: PointerEvent) => {
     const down = this.down
     this.down = null
+    this.turning = null
     if (!down) return
     const { x, y } = this.local(e)
     if (Math.hypot(x - down.x, y - down.y) > CLICK_SLOP) return
@@ -878,7 +979,7 @@ export class OrbitScene {
     canvas.removeEventListener('webglcontextlost', this.onContextLost)
     this.controls.removeEventListener('change', this.requestRender)
     this.controls.dispose()
-    if (this.globe) disposeTree(this.globe.group)
+    if (this.globe) disposeTree(this.globe.shell.group)
     disposeTree(this.scene)
     this.renderer.dispose()
     canvas.remove()
