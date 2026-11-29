@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect } from 'react'
 import { useSearchStore, selectHasResult } from '../searchStore'
 import { filterProteinsAndInteractions } from '../filterInteractions'
 import { InteractionsTable } from './InteractionsTable'
@@ -86,15 +86,15 @@ export function ResultTablePanel({ selectedProtein }: Props) {
   const setActiveTab = useSearchStore((s) => s.setTableTab)
   const hasResult = useSearchStore(selectHasResult)
   const { data: settings } = useSettings()
-  const [prevProtein, setPrevProtein] = useState(selectedProtein)
   const t = useText()
   const queryColor = useQueryNodeColor()
 
-  // Auto-switch to summary tab when the selected protein changes (React render-phase pattern)
-  if (selectedProtein !== prevProtein) {
-    setPrevProtein(selectedProtein)
+  // Selecting a protein brings up its summary tab. The tab lives in the
+  // search store, which the page also reads, so it is set after render rather
+  // than during it (React rejects updating another component mid-render).
+  useEffect(() => {
     if (selectedProtein) setActiveTab('summary')
-  }
+  }, [selectedProtein, setActiveTab])
 
   const { proteins, interactions } = filterProteinsAndInteractions(
     allProteins,
