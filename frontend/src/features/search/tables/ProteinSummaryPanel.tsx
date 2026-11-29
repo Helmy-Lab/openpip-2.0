@@ -1,8 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchStore, selectStructureSource, type StructureSource } from '../searchStore'
 import { useStructureAvailability } from '../network/useStructureAvailability'
 import { StructureViewer } from '../network/StructureViewer'
 import { useUniprotEntry } from '../network/useUniprotEntry'
+import type { StructureViewerHandle } from '../network/molstarSelection'
+import { SequenceTracks } from '../network/SequenceTracks'
+import { useModelCoordinates } from '../network/useModelCoordinates'
+import { residueTable } from '../network/residues'
 import type { Protein, Interaction } from '../../../types/api'
 import { useText } from '../../../text'
 
@@ -50,6 +54,11 @@ export function ProteinSummaryPanel({ protein, interactions, isQueryProtein }: P
 
   const { pdbId, loading: pdbLoading, error: pdbError } = useStructureAvailability(uniprotId)
   const { data: entry } = useUniprotEntry(uniprotId)
+  const viewerRef = useRef<StructureViewerHandle>(null)
+  // The AlphaFold model's residues: the file Mol* shows, and the 3D globe draws.
+  const coords = useModelCoordinates(uniprotId, 'alphafold')
+  const residues = useMemo(() => (coords.status === 'ready' ? residueTable(coords.trace) : []), [coords])
+  const setStructureHover = useSearchStore((st) => st.setStructureHover)
 
   useEffect(() => {
     if (uniprotId) import('molstar/lib/mol-plugin-ui').catch(() => {})
@@ -404,11 +413,26 @@ export function ProteinSummaryPanel({ protein, interactions, isQueryProtein }: P
               </div>
 
               <StructureViewer
+                ref={viewerRef}
                 uniprotId={uniprotId}
                 source={structureSource}
                 pdbId={pdbId}
                 height={460}
               />
+
+              {structureSource === 'alphafold' && residues.length > 0 && (
+                <SequenceTracks
+                  key={protein.protein_id}
+                  residues={residues}
+                  sequence={entry?.sequence ?? null}
+                  features={entry?.features ?? []}
+                  viewer={viewerRef}
+                  onHoverResidue={(seq) => setStructureHover(seq === null ? null : { proteinId: protein.protein_id, seq })}
+                />
+              )}
+              {structureSource === 'pdb' && (
+                <div style={{ marginTop: 10, fontSize: 11, color: 'var(--text-muted)' }}>{t('search.tracks.pdbNote')}</div>
+              )}
 
               <div style={{ marginTop: 10, fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5 }}>
                 {structureSource === 'alphafold'

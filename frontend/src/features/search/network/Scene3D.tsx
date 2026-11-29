@@ -314,6 +314,13 @@ export function Scene3D({
     return () => cancelAnimationFrame(frame)
   }, [coords, selectedId, structureSource, t])
 
+  // A residue hovered on the Protein Info tracks shows on the open globe too.
+  const structureHover = useSearchStore((s) => s.structureHover)
+  useEffect(() => {
+    const seq = structureHover && structureHover.proteinId === selectedId ? structureHover.seq : null
+    sceneRef.current?.setGlobeMarker(seq)
+  }, [structureHover, selectedId, coords])
+
   useEffect(() => {
     if (selectedId === null) return
     const onKey = (e: KeyboardEvent) => {

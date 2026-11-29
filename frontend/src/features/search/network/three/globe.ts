@@ -17,16 +17,8 @@ import {
   TubeGeometry,
   Vector3,
 } from 'three'
-import { PLDDT_BANDS } from '../alphafold'
+import { plddtColor } from '../alphafold'
 import type { CaTrace } from './mmcifCa'
-
-/** The AlphaFold band colour for a pLDDT, as on the Proteins page. */
-export function plddtColor(plddt: number): string {
-  if (plddt > 90) return PLDDT_BANDS[0].color
-  if (plddt > 70) return PLDDT_BANDS[1].color
-  if (plddt > 50) return PLDDT_BANDS[2].color
-  return PLDDT_BANDS[3].color
-}
 
 // A rim that brightens toward the silhouette, in the protein's colour: the
 // tint that makes the glass read as belonging to its node.
@@ -84,6 +76,8 @@ export class GlobeShell {
   private readonly rim: Mesh<SphereGeometry, ShaderMaterial>
   private readonly rings: LineSegments<BufferGeometry, LineBasicMaterial>
   private backbone: Group | null = null
+  /** Where the residue under a track's pointer sits, on the backbone. */
+  private readonly marker: Mesh<SphereGeometry, MeshLambertMaterial>
 
   constructor(
     readonly radius: number,
@@ -118,7 +112,13 @@ export class GlobeShell {
     this.rim.renderOrder = 3
     this.rings = new LineSegments(armillary(), new LineBasicMaterial({ transparent: true, depthWrite: false }))
     this.rings.scale.setScalar(radius * 1.012)
-    this.holder.add(this.rings)
+    this.marker = new Mesh(
+      new SphereGeometry(radius * 0.05, 16, 12),
+      new MeshLambertMaterial({ transparent: true, opacity: 0.85, depthWrite: false })
+    )
+    this.marker.visible = false
+    this.marker.renderOrder = 4
+    this.holder.add(this.rings, this.marker)
     this.group.add(this.glass, this.rim, this.holder)
     this.setLook(look)
   }
@@ -132,7 +132,15 @@ export class GlobeShell {
     rim.uniforms.uColor.value.set(this.color).lerp(new Color(dark ? 0xffffff : 0x000000), dark ? 0.5 : 0.4)
     rim.needsUpdate = true
     this.rings.material.color.set(ink)
+    this.marker.material.color.set(ink)
     this.rings.material.opacity = dark ? 0.28 : 0.35
+  }
+
+  /** Mark a residue (label_seq_id) on the backbone, or nothing. */
+  setMarker(seq: number | null) {
+    const at = seq === null ? undefined : (this.backbone?.userData.positions as Map<number, Vector3> | undefined)?.get(seq)
+    this.marker.visible = !!at
+    if (at) this.marker.position.copy(at)
   }
 
   /** Swap the structure inside; null empties the globe. */
@@ -166,10 +174,13 @@ export function buildBackbone(trace: CaTrace, radius: number, mode: 'plddt' | 'n
   const scale = extent > 0 ? (radius * 0.8) / extent : 1
   const tube = radius * 0.018
   const neutralColor = new Color(neutral)
+  const positions = new Map<number, Vector3>()
+  group.userData.positions = positions
 
   for (const run of trace) {
     if (run.length < 2) continue
     const points = run.map((r) => new Vector3(r.x, r.y, r.z).sub(centre).multiplyScalar(scale))
+    run.forEach((r, i) => positions.set(r.seq, points[i]))
     const segments = Math.max(8, run.length * 4)
     const radial = 6
     const geometry = new TubeGeometry(new CatmullRomCurve3(points), segments, tube, radial, false)

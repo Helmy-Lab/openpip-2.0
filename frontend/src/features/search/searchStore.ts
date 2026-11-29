@@ -110,6 +110,9 @@ interface SearchState {
   setResetCamera: (fn: (() => void) | null) => void
   /** The 3D view's PNG/JPG download, set while it is up; 2D uses networkCy. */
   imageExporter: ImageExporter | null
+  /** The residue under the pointer on a structure track, for the 3D globe to mark. */
+  structureHover: { proteinId: number; seq: number } | null
+  setStructureHover: (h: { proteinId: number; seq: number } | null) => void
   setImageExporter: (fn: ImageExporter | null) => void
   setSearchData: (result: SearchResult) => void
   /** Drops the last search's results, keeping filters and layout. */
@@ -155,6 +158,7 @@ const initialState = {
   centreProteinId: null as number | null,
   structureChoice: null as { proteinId: number; source: StructureSource } | null,
   imageExporter: null as ImageExporter | null,
+  structureHover: null as { proteinId: number; seq: number } | null,
   cameraPreset: 'angled' as CameraPreset,
   resetCamera: null as (() => void) | null,
 }
@@ -224,6 +228,7 @@ export const useSearchStore = create<SearchState>()((set) => ({
   setCentreProteinId: (id) => set({ centreProteinId: id }),
   setStructureSource: (proteinId, source) => set({ structureChoice: { proteinId, source } }),
   setImageExporter: (fn) => set({ imageExporter: fn }),
+  setStructureHover: (h) => set({ structureHover: h }),
   setCameraPreset: (p) => set({ cameraPreset: p }),
   setResetCamera: (fn) => set({ resetCamera: fn }),
   // Only the view-state keys, so a saved payload can never overwrite the

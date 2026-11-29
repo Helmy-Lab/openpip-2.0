@@ -688,6 +688,13 @@ export class OrbitScene {
     this.requestRender()
   }
 
+  /** Mark a residue on the open globe's backbone, as the structure tracks hover it. */
+  setGlobeMarker(seq: number | null) {
+    if (!this.globe) return
+    this.globe.shell.setMarker(seq)
+    this.requestRender()
+  }
+
   private closeGlobe(flyBack: boolean) {
     if (!this.globe) return
     const { id, shell } = this.globe
