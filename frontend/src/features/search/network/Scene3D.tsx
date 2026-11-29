@@ -10,7 +10,7 @@ import { useCanvasBackground } from './canvasBackground'
 import { useNetworkPalette } from './useNetworkPalette'
 import { getEdgeColorByOrder, nodeAppearance } from './cytoscapeElements'
 import { NetworkLegend } from './NetworkLegend'
-import { NetworkTooltip } from './NetworkTooltip'
+import { NetworkTooltip, type TooltipTarget } from './NetworkTooltip'
 import { NetworkControls } from '../toolbar/NetworkControls'
 import { emphasisFor } from './emphasis'
 import { PLDDT_BANDS } from './alphafold'
@@ -48,8 +48,7 @@ export interface Scene3DProps {
 interface TooltipState {
   x: number
   y: number
-  label: string
-  proteinId: number
+  target: TooltipTarget
 }
 
 const LEGEND_TEXT: React.CSSProperties = { fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }
@@ -183,8 +182,13 @@ export function Scene3D({
           setHoverId(null)
           return
         }
+        if (hit.kind === 'edge') {
+          setTooltip({ x: hit.clientX, y: hit.clientY, target: { kind: 'edge', interactionId: hit.id } })
+          setHoverId(null)
+          return
+        }
         const p = latest.current.proteins.find((x) => x.protein_id === hit.id)
-        setTooltip(p ? { x: hit.clientX, y: hit.clientY, label: p.protein_gene_name, proteinId: p.protein_id } : null)
+        setTooltip(p ? { x: hit.clientX, y: hit.clientY, target: { kind: 'node', label: p.protein_gene_name, proteinId: p.protein_id } } : null)
         setHoverId(hit.id)
       },
       onNodeClick: (id) => {
@@ -269,10 +273,13 @@ export function Scene3D({
     sceneRef.current?.setPreset(cameraPreset)
   }, [cameraPreset])
 
+  // The pointer wins; otherwise a row focused in the Interactors table.
+  const storeHover = useSearchStore((s) => s.networkHover)
+  const litHover = hoverId ?? storeHover
   useEffect(() => {
-    sceneRef.current?.setEmphasis(emphasisFor(highlight, hoverId, proteins, interactions))
-    sceneRef.current?.setHover(hoverId)
-  }, [highlight, hoverId, proteins, interactions])
+    sceneRef.current?.setEmphasis(emphasisFor(highlight, litHover, proteins, interactions))
+    sceneRef.current?.setHover(litHover)
+  }, [highlight, litHover, proteins, interactions])
 
   // Selection: framing first moves clear of the panel that is opening, then
   // the camera flies to the selected protein's globe.
@@ -377,7 +384,7 @@ export function Scene3D({
 
       <NetworkControls showFilters={showFilters} />
 
-      {tooltip && <NetworkTooltip x={tooltip.x} y={tooltip.y} label={tooltip.label} proteinId={tooltip.proteinId} />}
+      {tooltip && <NetworkTooltip x={tooltip.x} y={tooltip.y} target={tooltip.target} />}
     </div>
   )
 }

@@ -24,12 +24,21 @@ On the search page's Protein Info tab the AlphaFold model renders in plain
 green; the Proteins page colours the same model by pLDDT. Seen in screenshots
 before this branch, so it predates it. Not investigated yet.
 
-### Tissue category labels use the loaded values as they are — open
-Phase 4's Human Protein Atlas labels (tissue enriched, group enriched, …) use
-HPA's thresholds (detected at ≥ 1, four-fold for enrichment) on whatever
-`tissue_expression_array` holds. HPA defines them on nTPM; if the datasets
-carry another unit, the labels would mislead. Decided to use the data as it is
-for now; to confirm the unit with Dr. Helmy.
+### Tissue values look log-transformed, so the HPA labels may mislead — open
+Phase 4's tissue profile labels a protein tissue enriched, group enriched,
+tissue enhanced, low specificity or not detected by the Human Protein Atlas
+rules (detected at ≥ 1, four-fold for enrichment), applied to
+`tissue_expression_array` as it is (as asked: "use whatever we have").
+
+The values do not look like nTPM. Across BAD's result (612 values) they run
+from 0.13 to 16.61, and BAD itself sits at 8–9 in every tissue. That is the
+shape of log₂(TPM + 1) (16.6 would be ~100,000 TPM). The legacy tissue
+filter's cut-off of 5 fits that too. On log values, "four-fold higher" and
+"≥ 1 detected" mean something else entirely, and the profile's log scale
+squashes already-logged numbers.
+**Options:** (a) confirm the unit with Dr. Helmy; (b) if it is log₂(TPM + 1),
+convert with 2^v − 1 before categorising and drop the extra log scale, a
+small change in `TissueProfile.tsx`; (c) hide the label until confirmed.
 
 ---
 
@@ -208,3 +217,48 @@ magenta (`#d946ef`) in the viewer.
 Fixed categorical colours per feature type (domain, region, disordered, motif,
 binding site, active site), like the pLDDT bands: data colours, not theme
 colours.
+
+---
+
+## Phase 4: smaller improvements
+
+### Full tissue profile replaces "Top tissue expression" — decided
+The Protein Info tab's top-8 tissue bars are replaced by every tissue with
+data, grouped by organ system (`TISSUE_SYSTEMS` in `lib/tissues.ts`), on a log
+scale, with the HPA-style label (see the open question above). The rules are
+documented in `specificityCategory` and unit-tested.
+
+### The profile follows "Show tissue expression" — decided
+Hidden when the deployment hides tissue data, like the Phase 2 co-expression
+section. The old top-8 block ignored that setting, so this is a small change
+for deployments that switch tissue data off.
+
+### Organ-system grouping — decided
+Nervous system, Endocrine, Cardiovascular, Respiratory, Digestive, Urinary,
+Reproductive, Blood and immune, Muscle, skin and fat; unknown tissue keys go
+under Other. The names live next to the tissue labels (data, not copy).
+
+### Tooltips — decided
+Node: gene name, protein name, and the co-expression line. Edge: "A × B ·
+score · category · click for evidence" ("no score" when missing), in both
+views. Hovering an edge in 2D now shows a tooltip, which it did not before;
+the homepage preview still shows none.
+
+### Keyboard path through the Interactors table — decided
+Rather than a new list, the existing Interactors table drives the network:
+rows are focusable; focusing or hovering one lights that protein's
+neighbourhood in whichever view is up; Enter selects it as a click would.
+A screen-reader hint describes this. Filter changes announce "N partners
+shown" (partners = proteins shown other than the queries).
+
+### IntAct and PubMed links — decided
+In the node panel and the Protein Info tab, in each one's existing link style.
+IntAct opens the protein's base UniProt accession. PubMed searches the quoted
+gene symbol in titles and abstracts: symbols like BAD or CAT are ordinary
+words otherwise. Resource names are not in the text system, like the existing
+links.
+
+### "Top Tissue Expression" text key removed — decided
+`search.panel.topTissue` no longer has a use; an admin override saved for it
+would simply be ignored.
+

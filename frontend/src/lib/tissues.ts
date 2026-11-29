@@ -97,3 +97,99 @@ export function tissuesThatFit(tissues: string[]): string {
   }
   return kept.join(',')
 }
+
+/**
+ * Organ systems for the tissue profile, so related tissues sit together.
+ * Keys follow TISSUE_LABELS; a tissue missing here goes under OTHER_SYSTEM.
+ */
+export const TISSUE_SYSTEMS: { system: string; tissues: string[] }[] = [
+  { system: 'Nervous system', tissues: ['brain_0', 'brain_1', 'brain_2', 'nerve_tibial'] },
+  { system: 'Endocrine', tissues: ['adrenal_gland', 'pituitary', 'thyroid'] },
+  {
+    system: 'Cardiovascular',
+    tissues: ['artery_aorta', 'artery_coronary', 'artery_tibial', 'heart_atrial_appendage', 'heart_left_ventricle'],
+  },
+  { system: 'Respiratory', tissues: ['lung'] },
+  {
+    system: 'Digestive',
+    tissues: [
+      'minor_salivary_gland',
+      'esophagus_mucosa',
+      'esophagus_muscularis',
+      'esophagus_gastroesophageal_junction',
+      'stomach',
+      'small_intestine_terminal_ileum',
+      'colon_transverse',
+      'colon_sigmoid',
+      'liver',
+      'pancreas',
+    ],
+  },
+  { system: 'Urinary', tissues: ['kidney_cortex'] },
+  {
+    system: 'Reproductive',
+    tissues: ['breast_mammary_tissue', 'ovary', 'uterus', 'vagina', 'testis', 'prostate'],
+  },
+  { system: 'Blood and immune', tissues: ['whole_blood', 'spleen'] },
+  {
+    system: 'Muscle, skin and fat',
+    tissues: ['muscle_skeletal', 'skin', 'adipose_subcutaneous', 'adipose_visceral_omentum'],
+  },
+]
+export const OTHER_SYSTEM = 'Other'
+
+/** A tissue's organ system. */
+export function tissueSystem(key: string): string {
+  return TISSUE_SYSTEMS.find((g) => g.tissues.includes(key))?.system ?? OTHER_SYSTEM
+}
+
+export type SpecificityCategory =
+  | 'tissueEnriched'
+  | 'groupEnriched'
+  | 'tissueEnhanced'
+  | 'lowSpecificity'
+  | 'notDetected'
+
+/** Expression at or above this counts as detected (HPA: 1 nTPM). */
+export const DETECTED = 1
+/** How many times higher counts as enriched or enhanced (HPA: four-fold). */
+export const FOLD = 4
+
+/**
+ * The Human Protein Atlas's RNA tissue specificity category, computed from the
+ * expression values openPIP holds (HPA defines these on nTPM; the values are
+ * used as they are). Checked in this order, the first that holds wins:
+ *
+ * - Not detected: below DETECTED in every tissue.
+ * - Tissue enriched: the highest tissue is detected and at least FOLD times
+ *   the second highest.
+ * - Group enriched: for a group of the top 2–5 tissues, every one detected and
+ *   their mean at least FOLD times the highest tissue outside the group.
+ * - Tissue enhanced: at least one detected tissue at least FOLD times the mean
+ *   of all tissues.
+ * - Low tissue specificity: detected somewhere, none of the above.
+ *
+ * Returns the category and the tissues it names (the enriched, group or
+ * enhanced ones; none for the last two). Null when there are no values.
+ */
+export function specificityCategory(
+  values: Record<string, number>
+): { category: SpecificityCategory; tissues: string[] } | null {
+  const sorted = Object.entries(values)
+    .filter(([, v]) => Number.isFinite(v))
+    .sort((a, b) => b[1] - a[1])
+  if (sorted.length === 0) return null
+  const [top, second] = sorted
+  if (top[1] < DETECTED) return { category: 'notDetected', tissues: [] }
+  if (top[1] >= FOLD * (second?.[1] ?? 0)) return { category: 'tissueEnriched', tissues: [top[0]] }
+  for (let k = 2; k <= Math.min(5, sorted.length - 1); k++) {
+    const group = sorted.slice(0, k)
+    if (group.some(([, v]) => v < DETECTED)) break
+    const mean = group.reduce((s, [, v]) => s + v, 0) / k
+    if (mean >= FOLD * sorted[k][1]) return { category: 'groupEnriched', tissues: group.map(([t]) => t) }
+  }
+  const overall = sorted.reduce((s, [, v]) => s + v, 0) / sorted.length
+  const enhanced = sorted.filter(([, v]) => v >= DETECTED && v >= FOLD * overall).map(([t]) => t)
+  if (enhanced.length) return { category: 'tissueEnhanced', tissues: enhanced }
+  return { category: 'lowSpecificity', tissues: [] }
+}

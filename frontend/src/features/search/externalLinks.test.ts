@@ -40,3 +40,11 @@ describe('buildLinks', () => {
     )
   })
 })
+
+describe('single-protein links', () => {
+  it('opens IntAct on the base accession and searches PubMed for the quoted symbol', async () => {
+    const { intactProteinUrl, pubmedGeneUrl } = await import('./externalLinks')
+    expect(intactProteinUrl('Q07817-1')).toBe('https://www.ebi.ac.uk/intact/search?query=Q07817')
+    expect(decodeURIComponent(pubmedGeneUrl('BAD'))).toBe('https://pubmed.ncbi.nlm.nih.gov/?term="BAD"[Title/Abstract]')
+  })
+})

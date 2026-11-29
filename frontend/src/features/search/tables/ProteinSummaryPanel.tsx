@@ -7,6 +7,9 @@ import type { StructureViewerHandle } from '../network/molstarSelection'
 import { SequenceTracks } from '../network/SequenceTracks'
 import { useModelCoordinates } from '../network/useModelCoordinates'
 import { residueTable } from '../network/residues'
+import { TissueProfile } from './TissueProfile'
+import { intactProteinUrl, pubmedGeneUrl } from '../externalLinks'
+import { useSettings } from '../../../api/settings'
 import type { Protein, Interaction } from '../../../types/api'
 import { useText } from '../../../text'
 
@@ -59,6 +62,8 @@ export function ProteinSummaryPanel({ protein, interactions, isQueryProtein }: P
   const coords = useModelCoordinates(uniprotId, 'alphafold')
   const residues = useMemo(() => (coords.status === 'ready' ? residueTable(coords.trace) : []), [coords])
   const setStructureHover = useSearchStore((st) => st.setStructureHover)
+  const { data: settings } = useSettings()
+  const showTissue = settings?.showTissueExpression !== false
 
   useEffect(() => {
     if (uniprotId) import('molstar/lib/mol-plugin-ui').catch(() => {})
@@ -76,14 +81,6 @@ export function ProteinSummaryPanel({ protein, interactions, isQueryProtein }: P
       ix.interactor_A.protein_id === protein.protein_id ||
       ix.interactor_B.protein_id === protein.protein_id
   ).length
-
-  const topTissues = Object.entries(protein.tissue_expression_array as Record<string, string>)
-    .map(([k, v]) => ({ tissue: k.replace(/_/g, ' '), score: parseFloat(v) }))
-    .filter((t) => !isNaN(t.score))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 8)
-
-  const maxTissueScore = topTissues[0]?.score ?? 1
 
   const subcellularLocs = Object.entries(
     protein.subcellular_location_expression_array as Record<string, string>
@@ -119,6 +116,8 @@ export function ProteinSummaryPanel({ protein, interactions, isQueryProtein }: P
     uniprotId && { label: 'Human Protein Atlas', href: `https://www.proteinatlas.org/${uniprotId}`, fav: 'https://www.proteinatlas.org/favicon.ico' },
     protein.protein_ensembl_id && { label: 'Ensembl', href: `https://www.ensembl.org/id/${protein.protein_ensembl_id}`, fav: 'https://www.ensembl.org/favicon.ico' },
     gene !== '-' && { label: 'GeneCards', href: `https://www.genecards.org/cgi-bin/carddisp.pl?gene=${gene}`, fav: 'https://www.genecards.org/favicon.ico' },
+    uniprotId && { label: 'IntAct', href: intactProteinUrl(uniprotId), fav: 'https://www.ebi.ac.uk/favicon.ico' },
+    gene !== '-' && { label: 'PubMed', href: pubmedGeneUrl(gene), fav: 'https://pubmed.ncbi.nlm.nih.gov/favicon.ico' },
   ].filter(Boolean) as { label: string; href: string; fav: string }[]
 
   return (
@@ -272,33 +271,11 @@ export function ProteinSummaryPanel({ protein, interactions, isQueryProtein }: P
             </>
           )}
 
-          {/* Top tissue expression */}
-          {topTissues.length > 0 && (
+          {/* Tissue profile: every tissue with data, unless the deployment hides tissue data. */}
+          {showTissue && (
             <>
-              <div style={SECTION}>{t('search.panel.topTissue')}</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                {topTissues.map(({ tissue, score }) => (
-                  <div key={tissue} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div style={{ width: 160, fontSize: 12, color: 'var(--text)', textAlign: 'right', flexShrink: 0, textTransform: 'capitalize' }}>
-                      {tissue}
-                    </div>
-                    {/* --surface would vanish against the surrounding surface, and
-                        --primary keeps the admin's raw brand hex in dark mode. Only
-                        --primary-deep is derived per theme, so it reads in both. */}
-                    <div style={{ flex: 1, height: 8, background: 'var(--border)', borderRadius: 4, overflow: 'hidden' }}>
-                      <div style={{
-                        height: '100%',
-                        width: `${Math.max(2, (score / maxTissueScore) * 100)}%`,
-                        background: 'var(--primary-deep)',
-                        borderRadius: 4,
-                      }} />
-                    </div>
-                    <div style={{ width: 42, fontSize: 11, color: 'var(--text-muted)', textAlign: 'right', fontFamily: 'var(--mono)', flexShrink: 0 }}>
-                      {score.toFixed(1)}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <div style={SECTION}>{t('search.profile.title')}</div>
+              <TissueProfile protein={protein} />
             </>
           )}
 

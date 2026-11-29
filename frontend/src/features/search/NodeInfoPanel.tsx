@@ -5,6 +5,7 @@ import { useStructureAvailability } from './network/useStructureAvailability'
 import { StructureViewer } from './network/StructureViewer'
 import type { Protein, Interaction } from '../../types/api'
 import { useText } from '../../text'
+import { intactProteinUrl, pubmedGeneUrl } from './externalLinks'
 import { useDatasets } from '../../api/downloads'
 
 const SECTION = {
@@ -315,6 +316,40 @@ export function NodeInfoPanel({
               style={{ borderRadius: 2, flexShrink: 0 }}
             />
             UniProt
+          </a>
+        )}
+        {uniprotId && (
+          <a
+            href={intactProteinUrl(uniprotId)}
+            target="_blank"
+            rel="noreferrer"
+            style={{ ...EXT_LINK, display: 'flex', alignItems: 'center', gap: 5 }}
+          >
+            <img
+              src="https://www.ebi.ac.uk/favicon.ico"
+              width={14}
+              height={14}
+              alt=""
+              style={{ borderRadius: 2, flexShrink: 0 }}
+            />
+            IntAct
+          </a>
+        )}
+        {gene !== '-' && (
+          <a
+            href={pubmedGeneUrl(gene)}
+            target="_blank"
+            rel="noreferrer"
+            style={{ ...EXT_LINK, display: 'flex', alignItems: 'center', gap: 5 }}
+          >
+            <img
+              src="https://pubmed.ncbi.nlm.nih.gov/favicon.ico"
+              width={14}
+              height={14}
+              alt=""
+              style={{ borderRadius: 2, flexShrink: 0 }}
+            />
+            PubMed
           </a>
         )}
       </div>

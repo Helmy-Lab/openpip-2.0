@@ -493,12 +493,6 @@ export const searchGroup: TextGroup = {
       default: 'Annotations',
     },
     {
-      key: 'search.panel.topTissue',
-      label: 'Top tissue expression',
-      section: 'Node panel',
-      default: 'Top Tissue Expression',
-    },
-    {
       key: 'search.panel.subcellular',
       label: 'Subcellular location',
       section: 'Node panel',
@@ -1153,6 +1147,78 @@ export const searchGroup: TextGroup = {
       label: 'PAE plot: colour scale',
       section: 'Structure tracks',
       default: 'Expected position error (Å)',
+    },
+    {
+      key: 'search.profile.title',
+      label: 'Protein Info: tissue profile heading',
+      section: 'Node panel',
+      default: 'Tissue expression profile',
+    },
+    {
+      key: 'search.profile.note',
+      label: 'Protein Info: tissue profile note',
+      section: 'Node panel',
+      default: 'Log scale. Detected at {detected} or more; categories follow the Human Protein Atlas rules.',
+    },
+    {
+      key: 'search.profile.readoutDetected',
+      label: 'Protein Info: tissue readout (detected)',
+      default: '{tissue}: {value} · detected',
+    },
+    {
+      key: 'search.profile.readoutNotDetected',
+      label: 'Protein Info: tissue readout (not detected)',
+      default: '{tissue}: {value} · not detected',
+    },
+    {
+      key: 'search.profile.category.tissueEnriched',
+      label: 'Tissue category: tissue enriched',
+      section: 'Node panel',
+      default: 'Tissue enriched',
+    },
+    {
+      key: 'search.profile.category.groupEnriched',
+      label: 'Tissue category: group enriched',
+      section: 'Node panel',
+      default: 'Group enriched',
+    },
+    {
+      key: 'search.profile.category.tissueEnhanced',
+      label: 'Tissue category: tissue enhanced',
+      section: 'Node panel',
+      default: 'Tissue enhanced',
+    },
+    {
+      key: 'search.profile.category.lowSpecificity',
+      label: 'Tissue category: low specificity',
+      section: 'Node panel',
+      default: 'Low tissue specificity',
+    },
+    {
+      key: 'search.profile.category.notDetected',
+      label: 'Tissue category: not detected',
+      section: 'Node panel',
+      default: 'Not detected',
+    },
+    {
+      key: 'search.tooltip.edge',
+      label: 'Edge tooltip',
+      default: '{a} × {b} · {score} · {category} · click for evidence',
+    },
+    {
+      key: 'search.tooltip.noScore',
+      label: 'Edge tooltip: no score',
+      default: 'no score',
+    },
+    {
+      key: 'search.table.keyboardHint',
+      label: 'Interactors table: keyboard hint (screen readers)',
+      default: 'Focus a row to highlight its protein in the network; press Enter to select it.',
+    },
+    {
+      key: 'search.view.announcePartners',
+      label: 'Announced when filters change the network',
+      default: '{n} partners shown',
     },
   ],
 }

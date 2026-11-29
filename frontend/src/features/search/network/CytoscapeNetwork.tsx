@@ -9,7 +9,7 @@ import { buildStylesheet } from './cytoscapeStyles'
 import { useCanvasBackground } from './canvasBackground'
 import { useNetworkPalette } from './useNetworkPalette'
 import { NetworkLegend } from './NetworkLegend'
-import { NetworkTooltip } from './NetworkTooltip'
+import { NetworkTooltip, type TooltipTarget } from './NetworkTooltip'
 import { useSearchStore } from '../searchStore'
 import { NetworkControls } from '../toolbar/NetworkControls'
 
@@ -52,8 +52,7 @@ interface CytoscapeNetworkProps {
 interface TooltipState {
   x: number
   y: number
-  label: string
-  proteinId: number
+  target: TooltipTarget
 }
 
 // Stylesheet is static — node colors live in data(nodeColor), edge colors in data(color).
@@ -83,6 +82,7 @@ export function CytoscapeNetwork({
   const [tooltip, setTooltip] = useState<TooltipState | null>(null)
   const [hoverId, setHoverId] = useState<string | null>(null)
   const storeHighlight = useSearchStore((s) => s.highlight)
+  const storeHover = useSearchStore((s) => s.networkHover)
   const storeTissues = useSearchStore((s) => s.tissueFilter)
   const storeTissueNodeSize = useSearchStore((s) => s.tissueNodeSize)
   const storeTissueNodeColor = useSearchStore((s) => s.tissueNodeColor)
@@ -157,7 +157,7 @@ export function CytoscapeNetwork({
     const onNodeMouseover = (e: cytoscape.EventObject) => {
       const label = e.target.data('label') as string
       const { clientX, clientY } = e.originalEvent as MouseEvent
-      setTooltip({ x: clientX, y: clientY, label, proteinId: parseInt((e.target.data('id') as string).slice(1), 10) })
+      setTooltip({ x: clientX, y: clientY, target: { kind: 'node', label, proteinId: parseInt((e.target.data('id') as string).slice(1), 10) } })
       if (!preview) setHoverId(e.target.data('id') as string)
     }
 
@@ -171,6 +171,14 @@ export function CytoscapeNetwork({
     cy.on('tap', onBackgroundTap)
     cy.on('mouseover', 'node', onNodeMouseover)
     cy.on('mouseout', 'node', onNodeMouseout)
+    // An edge says what it joins and how strongly; the homepage picture does not.
+    if (!preview) {
+      cy.on('mouseover', 'edge', (e: cytoscape.EventObject) => {
+        const { clientX, clientY } = e.originalEvent as MouseEvent
+        setTooltip({ x: clientX, y: clientY, target: { kind: 'edge', interactionId: parseInt((e.target.data('id') as string).slice(1), 10) } })
+      })
+      cy.on('mouseout', 'edge', () => setTooltip(null))
+    }
 
     return () => {
       cy.removeAllListeners()
@@ -186,7 +194,9 @@ export function CytoscapeNetwork({
     if (!cy) return
     // Hovering a node lights it and its neighbours for as long as the mouse
     // stays; leaving falls back to whatever is selected.
-    const hovered = hoverId ? cy.getElementById(hoverId) : null
+    // The pointer wins; otherwise a row focused in the Interactors table.
+    const hoverKey = hoverId ?? (!preview && storeHover !== null ? `p${storeHover}` : null)
+    const hovered = hoverKey ? cy.getElementById(hoverKey) : null
     if (hovered?.nonempty()) {
       cy.elements().style({ opacity: 0.2 })
       hovered.closedNeighborhood().style({ opacity: 1 })
@@ -207,7 +217,7 @@ export function CytoscapeNetwork({
     cy.elements().style({ opacity: 0.2 })
     lit.style({ opacity: 1 })
     litEdges.style({ opacity: 1 })
-  }, [highlight, hoverId, elements])
+  }, [highlight, hoverId, storeHover, preview, elements])
 
   // Keep Cytoscape's selection in step with the page's selected protein.
   const wasHidden = useRef(hidden)
@@ -275,13 +285,7 @@ export function CytoscapeNetwork({
       {!preview && <NetworkControls showFilters={showFilters} />}
 
       {tooltip && (
-        <NetworkTooltip
-          x={tooltip.x}
-          y={tooltip.y}
-          label={tooltip.label}
-          proteinId={tooltip.proteinId}
-          withCoexpression={!preview}
-        />
+        <NetworkTooltip x={tooltip.x} y={tooltip.y} target={tooltip.target} withCoexpression={!preview} />
       )}
     </div>
   )

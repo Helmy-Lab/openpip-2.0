@@ -89,7 +89,7 @@ export type GlobeContent =
   | { status: 'ready'; trace: CaTrace; colour: 'plddt' | 'neutral' }
 
 export interface SceneCallbacks {
-  onHover: (hit: { id: number; clientX: number; clientY: number } | null) => void
+  onHover: (hit: { kind: 'node' | 'edge'; id: number; clientX: number; clientY: number } | null) => void
   onNodeClick: (id: number) => void
   onEdgeClick: (id: number) => void
   onBackgroundClick: () => void
@@ -890,8 +890,10 @@ export class OrbitScene {
     const { x, y } = this.local(e)
     cancelAnimationFrame(this.hoverFrame)
     this.hoverFrame = requestAnimationFrame(() => {
-      const id = pickNode(this.screenNodes(), x, y, SLOP.mouse)
-      this.callbacks.onHover(id === null ? null : { id, clientX, clientY })
+      const node = pickNode(this.screenNodes(), x, y, SLOP.mouse)
+      if (node !== null) return this.callbacks.onHover({ kind: 'node', id: node, clientX, clientY })
+      const edge = pickEdge(this.screenEdges(), x, y, SLOP.mouse)
+      this.callbacks.onHover(edge === null ? null : { kind: 'edge', id: edge, clientX, clientY })
     })
   }
 

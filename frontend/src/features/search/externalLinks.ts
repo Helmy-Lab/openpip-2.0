@@ -14,6 +14,19 @@ import reactomeIcon from '../../assets/tools/reactome.png'
 import stringIcon from '../../assets/tools/string.png'
 import uniprotIcon from '../../assets/tools/uniprot.png'
 
+/** IntAct's interactions for one protein, by its base UniProt accession. */
+export function intactProteinUrl(uniprotId: string): string {
+  return `https://www.ebi.ac.uk/intact/search?query=${encodeURIComponent(uniprotId.replace(/-\d+$/, ''))}`
+}
+
+/**
+ * A PubMed search for a gene symbol. Quoted and limited to titles and
+ * abstracts: symbols like BAD or CAT are ordinary words otherwise.
+ */
+export function pubmedGeneUrl(gene: string): string {
+  return `https://pubmed.ncbi.nlm.nih.gov/?term=${encodeURIComponent(`"${gene}"[Title/Abstract]`)}`
+}
+
 export interface ExternalLink {
   id: string
   label: string

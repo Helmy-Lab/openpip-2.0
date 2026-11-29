@@ -285,6 +285,26 @@ export function SearchResultsPage({ term: termProp, viewState, banner, result }:
     [show3d, handleNodeClickInView, handleNodeClick, interactions]
   )
 
+  // The Interactors table selects through this, in whichever view is up.
+  useEffect(() => {
+    const store = useSearchStore.getState()
+    store.setSelectProtein(selectFromPanel)
+    return () => {
+      if (useSearchStore.getState().selectProtein === selectFromPanel) useSearchStore.getState().setSelectProtein(null)
+    }
+  }, [selectFromPanel])
+
+  // Say how many partners a filter change leaves, for screen readers.
+  const partnerCount = proteins.filter((p) => !queryProteinIds.includes(p.protein_id)).length
+  const lastPartners = useRef<{ term: string; n: number } | null>(null)
+  useEffect(() => {
+    const last = lastPartners.current
+    lastPartners.current = { term, n: partnerCount }
+    if (last && last.term === term && last.n !== partnerCount) {
+      setAnnouncement(t('search.view.announcePartners', { n: partnerCount }))
+    }
+  }, [partnerCount, term, t])
+
   const visibleInteractionIds = interactions.map((ix) => ix.interaction_id)
 
   const renderMain = () => {
