@@ -26,6 +26,25 @@ describe('useStructureAvailability', () => {
     expect(result.current.error).toBe(false)
   })
 
+  it('searches the field RCSB accepts for UniProt accessions', async () => {
+    // RCSB answers 400 for text search on ...uniprot_ids, which once left the
+    // PDB option disabled for every protein.
+    let attribute: unknown
+    server.use(
+      http.post('https://search.rcsb.org/rcsbsearch/v2/query', async ({ request }) => {
+        const body = (await request.json()) as { query: { parameters: { attribute: string; value: string[] } } }
+        attribute = body.query.parameters.attribute
+        expect(body.query.parameters.value).toEqual(['Q07817'])
+        return HttpResponse.json({ total_count: 1, result_set: [{ identifier: '1MAZ', score: 1 }] })
+      })
+    )
+    const { result } = renderHook(() => useStructureAvailability('Q07817-1'), { wrapper })
+    await waitFor(() => expect(result.current.pdbId).toBe('1MAZ'))
+    expect(attribute).toBe(
+      'rcsb_polymer_entity_container_identifiers.reference_sequence_identifiers.database_accession'
+    )
+  })
+
   it('is in loading state initially', () => {
     const { result } = renderHook(() => useStructureAvailability('Q92934'), { wrapper })
     expect(result.current.loading).toBe(true)

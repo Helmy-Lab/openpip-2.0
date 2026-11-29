@@ -15,7 +15,11 @@ async function fetchBestPdbId(uniprotId: string): Promise<string | null> {
         type: 'terminal',
         service: 'text',
         parameters: {
-          attribute: 'rcsb_polymer_entity_container_identifiers.uniprot_ids',
+          // RCSB stopped allowing text search on ...uniprot_ids (it answers
+          // 400 for every protein); the reference-sequence accession holds
+          // the same UniProt accessions and is searchable.
+          attribute:
+            'rcsb_polymer_entity_container_identifiers.reference_sequence_identifiers.database_accession',
           operator: 'in',
           negation: false,
           value: [baseAccession(uniprotId)],
