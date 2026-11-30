@@ -1,3 +1,4 @@
+
 # 3D network view: decisions to review
 
 Branch `feature/3d-network`. Every call made while building the 3D view and
@@ -133,6 +134,24 @@ This overrides the brief's "nothing glows", by request.
 ### Dragging turns the globe, not the camera — decided
 While a globe is open, a drag turns the globe (its rings and backbone); the
 network and camera stay put. Scrolling still zooms; panning is off.
+
+### Glass or solid globe, chosen in the gear — decided
+Under "Selected protein" in the 3D gear: **Glass globe, tinted** (the default,
+the prototype's look) or **Solid globe**. A plain opaque sphere would hide
+the structure inside, so the solid style paints only the sphere's far inner
+surface, in the node's colour mixed toward the canvas: it reads as a solid
+ball, blocks the network behind, and keeps the backbone and its pLDDT colours
+in view. Not saved in shared views, like the other gear settings.
+
+### Edges stop at an open globe's surface — done
+An open globe's own edges ran from its centre and cut across it (most visible
+on the solid globe). They now stop at its surface; its self-loop is hidden
+while it is open.
+
+### Escape in a canvas dropdown closed the globe too — done
+Pressing Escape to close the gear (or Filter, Confidence) also closed the open
+globe and its panel. The dropdown now takes that Escape first and marks it
+handled, and the globe ignores a handled one.
 
 ### Nodes near an open globe — done
 Nodes between the camera and the globe fade to a faint ghost and cannot be

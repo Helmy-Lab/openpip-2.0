@@ -33,7 +33,7 @@ import { Line2 } from 'three/addons/lines/Line2.js'
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js'
 import { LabelLayer, type LabelPlacement, type LabelSpec } from './labels'
 import { pickEdge, pickNode, SLOP, type Rect, type ScreenEdge, type ScreenNode } from './picking'
-import { buildBackbone, GlobeShell } from './globe'
+import { buildBackbone, GlobeShell, type GlobeStyle } from './globe'
 import type { CaTrace } from './mmcifCa'
 import type { CameraPreset } from '../../searchStore'
 
@@ -187,6 +187,7 @@ export class OrbitScene {
   private bg = new Color('#ffffff')
 
   private globe: { id: number; shell: GlobeShell; distance: number } | null = null
+  private globeStyle: GlobeStyle = 'glass'
   private globeMessage: string | null = null
   private near = new Set<number>()
 
@@ -291,34 +292,7 @@ export class OrbitScene {
       this.data.add(mesh, fade)
     }
 
-    // Edges: one batch per category, 2 px at 0.8 opacity like 2D.
-    const byGroup = new Map<number, SceneEdge[]>()
-    for (const e of data.edges) {
-      if (!this.nodeIndex.has(e.a) || !this.nodeIndex.has(e.b)) continue
-      byGroup.set(e.group, [...(byGroup.get(e.group) ?? []), e])
-    }
-    for (const edges of [...byGroup.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v)) {
-      const positions: number[] = []
-      const colors: number[] = []
-      const owners: SceneEdge[] = []
-      for (const e of edges) {
-        const seg = this.edgeSegments(e)
-        const c = new Color(e.color).toArray()
-        for (let k = 0; k < seg.length; k += 6) {
-          positions.push(...seg.slice(k, k + 6))
-          colors.push(...c, ...c)
-          owners.push(e)
-        }
-      }
-      const geometry = new LineSegmentsGeometry()
-      geometry.setPositions(positions)
-      geometry.setColors(colors)
-      const material = this.lineMaterial(2, 0.8)
-      material.vertexColors = true
-      const mesh = new LineSegments2(geometry, material)
-      this.edgeBatches.push({ mesh, owners })
-      this.data.add(mesh)
-    }
+    this.buildEdges()
 
     // Confidence rings: dashed circles on the plane, read as ellipses at an angle.
     const lineColor = new Color(this.theme.line)
@@ -390,6 +364,47 @@ export class OrbitScene {
     this.requestRender()
   }
 
+  /**
+   * Edges: one batch per category, 2 px at 0.8 opacity like 2D. Rebuilt when
+   * a globe opens or closes, since edges joined to it stop at its surface.
+   */
+  private buildEdges() {
+    for (const { mesh } of this.edgeBatches) {
+      this.data.remove(mesh)
+      this.lineMaterials = this.lineMaterials.filter((m) => m !== mesh.material)
+      disposeTree(mesh)
+    }
+    this.edgeBatches = []
+    const byGroup = new Map<number, SceneEdge[]>()
+    for (const e of this.edges) {
+      if (!this.nodeIndex.has(e.a) || !this.nodeIndex.has(e.b)) continue
+      byGroup.set(e.group, [...(byGroup.get(e.group) ?? []), e])
+    }
+    for (const edges of [...byGroup.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v)) {
+      const positions: number[] = []
+      const colors: number[] = []
+      const owners: SceneEdge[] = []
+      for (const e of edges) {
+        const seg = this.edgeSegments(e)
+        const c = new Color(e.color).toArray()
+        for (let k = 0; k < seg.length; k += 6) {
+          positions.push(...seg.slice(k, k + 6))
+          colors.push(...c, ...c)
+          owners.push(e)
+        }
+      }
+      if (!positions.length) continue
+      const geometry = new LineSegmentsGeometry()
+      geometry.setPositions(positions)
+      geometry.setColors(colors)
+      const material = this.lineMaterial(2, 0.8)
+      material.vertexColors = true
+      const mesh = new LineSegments2(geometry, material)
+      this.edgeBatches.push({ mesh, owners })
+      this.data.add(mesh)
+    }
+  }
+
   private currentLabelSpecs(): LabelSpec[] {
     return this.globe && this.globeMessage
       ? [...this.labelSpecs, { id: 'globe', text: this.globeMessage, kind: 'globe', priority: 2e9 }]
@@ -410,9 +425,21 @@ export class OrbitScene {
   private edgeSegments(e: SceneEdge): number[] {
     const ia = this.nodeIndex.get(e.a)!
     const a = this.nodes[ia]
+    const globeId = this.globe?.id
+    // An open globe's own loop would sit inside it; leave it out.
+    if (e.a === e.b && e.a === globeId) return []
     if (e.a !== e.b) {
       const b = this.nodes[this.nodeIndex.get(e.b)!]
-      return [a.x, a.y, a.z, b.x, b.y, b.z]
+      const pa = new Vector3(a.x, a.y, a.z)
+      const pb = new Vector3(b.x, b.y, b.z)
+      // Edges joined to an open globe stop at its surface, not its centre.
+      if (this.globe && (e.a === globeId || e.b === globeId)) {
+        const [inside, other] = e.a === globeId ? [pa, pb] : [pb, pa]
+        const r = this.globe.shell.radius
+        if (inside.distanceTo(other) <= r) return []
+        inside.add(other.clone().sub(inside).setLength(r))
+      }
+      return [...pa.toArray(), ...pb.toArray()]
     }
     const r = this.nodeRadius[ia]
     const out = new Vector3(a.x, 0, a.z)
@@ -655,7 +682,7 @@ export class OrbitScene {
     else this.home = [this.camera.position.clone(), this.controls.target.clone()]
     const n = this.nodes[i]
     const radius = this.nodeRadius[i] * 2.6
-    const shell = new GlobeShell(radius, n.color, this.theme)
+    const shell = new GlobeShell(radius, n.color, this.theme, this.globeStyle)
     shell.group.position.set(n.x, n.y, n.z)
     this.scene.add(shell.group)
     const v = (FOV * Math.PI) / 180
@@ -663,6 +690,8 @@ export class OrbitScene {
     const fit = Math.min(v, 2 * Math.atan(Math.tan(v / 2) * (this.freeWidth() / this.height)))
     const distance = radius / Math.sin(fit / 2) / 0.55
     this.globe = { id, shell, distance }
+    this.buildEdges()
+    this.updateSelectedEdge()
     this.controls.enableRotate = false
     this.controls.enablePan = false
     this.nodeMesh?.setMatrixAt(i, this.nodeMatrix(i))
@@ -688,6 +717,13 @@ export class OrbitScene {
     this.requestRender()
   }
 
+  /** Glass or solid, for the open globe and any opened later. */
+  setGlobeStyle(style: GlobeStyle) {
+    this.globeStyle = style
+    this.globe?.shell.setStyle(style)
+    this.requestRender()
+  }
+
   /** Mark a residue on the open globe's backbone, as the structure tracks hover it. */
   setGlobeMarker(seq: number | null) {
     if (!this.globe) return
@@ -703,6 +739,8 @@ export class OrbitScene {
     this.globe = null
     this.globeMessage = null
     this.turning = null
+    this.buildEdges()
+    this.updateSelectedEdge()
     this.controls.enableRotate = true
     this.controls.enablePan = true
     const restore = [id, ...this.near]

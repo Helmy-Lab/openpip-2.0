@@ -1,4 +1,4 @@
-import { useSearchStore, type CameraPreset, type HeightMode } from '../searchStore'
+import { useSearchStore, type CameraPreset, type GlobeStyle, type HeightMode } from '../searchStore'
 import { useText } from '../../../text'
 import { HEADING, ROW } from './panelStyles'
 
@@ -14,10 +14,16 @@ const PRESETS: { value: CameraPreset; textKey: string }[] = [
   { value: 'top', textKey: 'search.scene.top' },
 ]
 
+const GLOBES: { value: GlobeStyle; textKey: string }[] = [
+  { value: 'glass', textKey: 'search.scene.globeGlass' },
+  { value: 'solid', textKey: 'search.scene.globeSolid' },
+]
+
 const SMALL_BTN: React.CSSProperties = { fontSize: 12, height: 24, padding: '0 8px' }
 
 /**
- * The gear's left column in 3D: Height, Camera and Show, in place of Layout.
+ * The gear's left column in 3D: Height, Camera, Show and the selected
+ * protein's globe style, in place of Layout.
  * Height reads the tissues picked under Tissue expression in the sidebar;
  * there is no second tissue picker here.
  */
@@ -31,6 +37,8 @@ export function Scene3DOptions() {
   const resetCamera = useSearchStore((s) => s.resetCamera)
   const showRings = useSearchStore((s) => s.showRings)
   const setShowRings = useSearchStore((s) => s.setShowRings)
+  const globeStyle = useSearchStore((s) => s.globeStyle)
+  const setGlobeStyle = useSearchStore((s) => s.setGlobeStyle)
   const noTissue = tissues.length === 0
 
   return (
@@ -95,6 +103,22 @@ export function Scene3DOptions() {
         />
         {t('search.scene.rings')}
       </label>
+
+      <div role="radiogroup" aria-label={t('search.scene.globe')}>
+        <div style={HEADING}>{t('search.scene.globe')}</div>
+        {GLOBES.map(({ value, textKey }) => (
+          <label key={value} style={{ ...ROW, justifyContent: 'flex-start' }}>
+            <input
+              type="radio"
+              name="scene-globe"
+              checked={globeStyle === value}
+              onChange={() => setGlobeStyle(value)}
+              style={{ accentColor: 'var(--primary)' }}
+            />
+            {t(textKey)}
+          </label>
+        ))}
+      </div>
     </div>
   )
 }

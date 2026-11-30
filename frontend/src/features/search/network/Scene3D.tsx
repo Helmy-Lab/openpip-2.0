@@ -321,6 +321,11 @@ export function Scene3D({
     return () => cancelAnimationFrame(frame)
   }, [coords, selectedId, structureSource, t])
 
+  const globeStyle = useSearchStore((s) => s.globeStyle)
+  useEffect(() => {
+    sceneRef.current?.setGlobeStyle(globeStyle)
+  }, [globeStyle])
+
   // A residue hovered on the Protein Info tracks shows on the open globe too.
   const structureHover = useSearchStore((s) => s.structureHover)
   useEffect(() => {
@@ -331,7 +336,8 @@ export function Scene3D({
   useEffect(() => {
     if (selectedId === null) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onEscape()
+      // An Escape a dropdown over the canvas already used is not for the globe.
+      if (e.key === 'Escape' && !e.defaultPrevented) onEscape()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)

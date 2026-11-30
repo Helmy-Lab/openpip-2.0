@@ -891,6 +891,24 @@ export const searchGroup: TextGroup = {
       default: 'Confidence rings',
     },
     {
+      key: 'search.scene.globe',
+      label: '3D settings: globe heading',
+      section: '3D settings',
+      default: 'Selected protein',
+    },
+    {
+      key: 'search.scene.globeGlass',
+      label: '3D settings: glass globe',
+      section: '3D settings',
+      default: 'Glass globe, tinted',
+    },
+    {
+      key: 'search.scene.globeSolid',
+      label: '3D settings: solid globe',
+      section: '3D settings',
+      default: 'Solid globe',
+    },
+    {
       key: 'search.scene.axisSpecificity',
       label: '3D height axis title (specificity)',
       section: '3D settings',

@@ -9,6 +9,11 @@ export type HeightMode = 'off' | 'specificity' | 'expression'
 export type StructureSource = 'alphafold' | 'pdb'
 export type ImageExporter = (format: 'png' | 'jpg') => void
 export type CameraPreset = 'angled' | 'side' | 'top'
+/**
+ * How a selected protein's globe is drawn, chosen in the canvas settings:
+ * see-through glass with a tinted rim, or a solid ball in the node's colour.
+ */
+export type GlobeStyle = 'glass' | 'solid'
 
 /**
  * What it takes to look at a network the way someone else was looking at it:
@@ -89,6 +94,9 @@ interface SearchState {
   /** 3D only: what lifts nodes off the plane. Reads the sidebar's tissues. */
   heightMode: HeightMode
   setHeightMode: (m: HeightMode) => void
+  /** 3D only: a selected protein's globe, see-through tinted glass or solid. */
+  globeStyle: GlobeStyle
+  setGlobeStyle: (s: GlobeStyle) => void
   /** 3D only: the dashed confidence rings on the plane. */
   showRings: boolean
   setShowRings: (on: boolean) => void
@@ -164,6 +172,7 @@ const initialState = {
   canvasView: '2d' as CanvasView,
   heightMode: 'off' as HeightMode,
   showRings: true,
+  globeStyle: 'glass' as GlobeStyle,
   centreProteinId: null as number | null,
   structureChoice: null as { proteinId: number; source: StructureSource } | null,
   imageExporter: null as ImageExporter | null,
@@ -236,6 +245,7 @@ export const useSearchStore = create<SearchState>()((set) => ({
   setCanvasView: (v) => set({ canvasView: v }),
   setHeightMode: (m) => set({ heightMode: m }),
   setShowRings: (on) => set({ showRings: on }),
+  setGlobeStyle: (s) => set({ globeStyle: s }),
   setCentreProteinId: (id) => set({ centreProteinId: id }),
   setStructureSource: (proteinId, source) => set({ structureChoice: { proteinId, source } }),
   setImageExporter: (fn) => set({ imageExporter: fn }),

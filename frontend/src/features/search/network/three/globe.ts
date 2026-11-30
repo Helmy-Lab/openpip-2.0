@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  BackSide,
   BufferAttribute,
   BufferGeometry,
   CatmullRomCurve3,
@@ -19,6 +20,7 @@ import {
 } from 'three'
 import { plddtColor } from '../alphafold'
 import type { CaTrace } from './mmcifCa'
+import type { GlobeStyle } from '../../searchStore'
 
 // A rim that brightens toward the silhouette, in the protein's colour: the
 // tint that makes the glass read as belonging to its node.
@@ -61,7 +63,11 @@ export interface GlobeLook {
   dark: boolean
   /** The theme's text colour, for the rings. */
   ink: string
+  /** The canvas colour, which the solid globe's tint is mixed toward. */
+  background: string
 }
+
+export type { GlobeStyle }
 
 /**
  * The glass globe a selected protein opens into, after the prototype: a
@@ -74,6 +80,11 @@ export class GlobeShell {
   readonly holder = new Group()
   private readonly glass: Mesh<SphereGeometry, MeshPhysicalMaterial>
   private readonly rim: Mesh<SphereGeometry, ShaderMaterial>
+  /**
+   * The solid style: only the sphere's far inner surface is painted, so the
+   * globe reads as an opaque ball yet the backbone in front stays in view.
+   */
+  private readonly solid: Mesh<SphereGeometry, MeshLambertMaterial>
   private readonly rings: LineSegments<BufferGeometry, LineBasicMaterial>
   private backbone: Group | null = null
   /** Where the residue under a track's pointer sits, on the backbone. */
@@ -82,7 +93,8 @@ export class GlobeShell {
   constructor(
     readonly radius: number,
     private readonly color: string,
-    look: GlobeLook
+    look: GlobeLook,
+    style: GlobeStyle
   ) {
     const sphere = new SphereGeometry(1, 64, 40)
     this.glass = new Mesh(
@@ -110,6 +122,8 @@ export class GlobeShell {
     )
     this.rim.scale.setScalar(radius * 1.004)
     this.rim.renderOrder = 3
+    this.solid = new Mesh(sphere.clone(), new MeshLambertMaterial({ side: BackSide }))
+    this.solid.scale.setScalar(radius)
     this.rings = new LineSegments(armillary(), new LineBasicMaterial({ transparent: true, depthWrite: false }))
     this.rings.scale.setScalar(radius * 1.012)
     this.marker = new Mesh(
@@ -119,11 +133,19 @@ export class GlobeShell {
     this.marker.visible = false
     this.marker.renderOrder = 4
     this.holder.add(this.rings, this.marker)
-    this.group.add(this.glass, this.rim, this.holder)
+    this.group.add(this.solid, this.glass, this.rim, this.holder)
     this.setLook(look)
+    this.setStyle(style)
   }
 
-  setLook({ dark, ink }: GlobeLook) {
+  setStyle(style: GlobeStyle) {
+    this.glass.visible = style === 'glass'
+    this.solid.visible = style === 'solid'
+  }
+
+  setLook({ dark, ink, background }: GlobeLook) {
+    // Light enough that the pLDDT colours of the backbone still read on it.
+    this.solid.material.color.set(this.color).lerp(new Color(background), dark ? 0.45 : 0.6)
     this.glass.material.color.set(dark ? 0xdfe8ff : 0xc4cad6)
     this.glass.material.opacity = dark ? 0.1 : 0.2
     const rim = this.rim.material

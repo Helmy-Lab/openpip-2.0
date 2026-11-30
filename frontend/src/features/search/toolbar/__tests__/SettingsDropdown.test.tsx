@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { screen, fireEvent } from '@testing-library/react'
 import { renderWithProviders } from '../../../../test/renderWithProviders'
 import { SettingsDropdown } from '../SettingsDropdown'
@@ -70,6 +70,24 @@ describe('SettingsDropdown', () => {
       expect(useSearchStore.getState().heightMode).toBe('expression')
       fireEvent.click(screen.getByRole('button', { name: 'Top' }))
       expect(useSearchStore.getState().cameraPreset).toBe('top')
+    })
+
+    it('uses up the Escape that closes it, so the open globe behind stays open', () => {
+      open()
+      const behind = vi.fn((e: KeyboardEvent) => e.defaultPrevented)
+      document.addEventListener('keydown', behind)
+      fireEvent.keyDown(document, { key: 'Escape' })
+      document.removeEventListener('keydown', behind)
+      expect(screen.queryByText('Nodes')).toBeNull()
+      expect(behind).toHaveReturnedWith(true)
+    })
+
+        it('switches the selected protein\'s globe between tinted glass and solid', () => {
+      useSearchStore.getState().setCanvasView('3d')
+      open()
+      expect(screen.getByRole('radio', { name: 'Glass globe, tinted' })).toBeChecked()
+      fireEvent.click(screen.getByRole('radio', { name: 'Solid globe' }))
+      expect(useSearchStore.getState().globeStyle).toBe('solid')
     })
   })
 })
