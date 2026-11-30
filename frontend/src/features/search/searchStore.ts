@@ -97,6 +97,9 @@ interface SearchState {
   /** 3D only: a selected protein's globe, see-through tinted glass or solid. */
   globeStyle: GlobeStyle
   setGlobeStyle: (s: GlobeStyle) => void
+  /** Both views: hovering a node dims the rest of the network. */
+  hoverHighlight: boolean
+  setHoverHighlight: (on: boolean) => void
   /** 3D only: the dashed confidence rings on the plane. */
   showRings: boolean
   setShowRings: (on: boolean) => void
@@ -172,6 +175,7 @@ const initialState = {
   canvasView: '2d' as CanvasView,
   heightMode: 'off' as HeightMode,
   showRings: true,
+  hoverHighlight: true,
   globeStyle: 'glass' as GlobeStyle,
   centreProteinId: null as number | null,
   structureChoice: null as { proteinId: number; source: StructureSource } | null,
@@ -245,6 +249,7 @@ export const useSearchStore = create<SearchState>()((set) => ({
   setCanvasView: (v) => set({ canvasView: v }),
   setHeightMode: (m) => set({ heightMode: m }),
   setShowRings: (on) => set({ showRings: on }),
+  setHoverHighlight: (on) => set({ hoverHighlight: on }),
   setGlobeStyle: (s) => set({ globeStyle: s }),
   setCentreProteinId: (id) => set({ centreProteinId: id }),
   setStructureSource: (proteinId, source) => set({ structureChoice: { proteinId, source } }),

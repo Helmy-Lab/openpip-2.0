@@ -240,6 +240,12 @@ export const searchGroup: TextGroup = {
       default: 'Literature',
     },
     {
+      key: 'search.style.hoverHighlight',
+      label: 'Highlight on hover toggle',
+      section: 'Canvas style',
+      default: 'Highlight on hover',
+    },
+    {
       key: 'search.style.reset',
       label: 'Reset canvas style',
       section: 'Canvas style',

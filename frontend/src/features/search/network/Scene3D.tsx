@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Protein, Interaction } from '../../../types/api'
 import { useSearchStore, selectStructureSource } from '../searchStore'
+import { useHoverDelay } from './useHoverDelay'
 import { useSettings } from '../../../api/settings'
 import { useDarkMode } from '../../../store/darkModeStore'
 import { useText } from '../../../text'
@@ -274,8 +275,9 @@ export function Scene3D({
   }, [cameraPreset])
 
   // The pointer wins; otherwise a row focused in the Interactors table.
+  // Lit once the pointer rests, so a sweep across the globes does not strobe.
   const storeHover = useSearchStore((s) => s.networkHover)
-  const litHover = hoverId ?? storeHover
+  const litHover = useHoverDelay(hoverId ?? storeHover)
   useEffect(() => {
     sceneRef.current?.setEmphasis(emphasisFor(highlight, litHover, proteins, interactions))
     sceneRef.current?.setHover(litHover)

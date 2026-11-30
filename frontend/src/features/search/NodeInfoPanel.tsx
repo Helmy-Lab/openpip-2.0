@@ -6,7 +6,7 @@ import { StructureViewer } from './network/StructureViewer'
 import type { Protein, Interaction } from '../../types/api'
 import { useText } from '../../text'
 import { intactProteinUrl, pubmedGeneUrl } from './externalLinks'
-import { useDatasets } from '../../api/downloads'
+import { useSettings } from '../../api/settings'
 
 const SECTION = {
   fontSize: 11,
@@ -35,9 +35,9 @@ export function NodeInfoPanel({
 }: NodeInfoPanelProps) {
   const navigate = useNavigate()
   const t = useText()
-  // The search runs over every dataset this deployment hosts; name them.
-  const { data: datasets } = useDatasets()
-  const datasetNames = datasets?.map((d) => d.name).filter(Boolean).join(', ')
+  // The search runs over this whole deployment; name it by its project name.
+  const { data: settings } = useSettings()
+  const projectName = settings?.shortTitle?.trim() || settings?.title?.trim() || 'openPIP'
   const gene = protein.protein_gene_name || protein.protein_uniprot_id || '-'
 
   const [viewerOpen, setViewerOpen] = useState(false)
@@ -216,7 +216,7 @@ export function NodeInfoPanel({
             navigate(`/search/${encodeURIComponent(gene)}`)
           }}
         >
-          Search {gene} in {datasetNames || 'openPIP'}
+          Search {gene} in {projectName}
         </button>
         <button
           className="op-btn"

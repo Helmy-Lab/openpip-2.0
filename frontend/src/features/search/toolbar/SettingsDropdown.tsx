@@ -27,6 +27,8 @@ function CanvasStylePanel() {
   const { data: settings } = useSettings()
   const style = useCanvasStyleStore((s) => s.style)
   const setStyle = useCanvasStyleStore((s) => s.setStyle)
+  const hoverHighlight = useSearchStore((s) => s.hoverHighlight)
+  const setHoverHighlight = useSearchStore((s) => s.setHoverHighlight)
 
   const colorRow = ({ key, textKey, setting, fallback }: (typeof COLORS)[number]) => (
     <label key={key} style={ROW}>
@@ -50,6 +52,16 @@ function CanvasStylePanel() {
 
       <div style={HEADING}>{t('search.style.edges')}</div>
       {COLORS.slice(2).map(colorRow)}
+
+      <label style={{ ...ROW, justifyContent: 'flex-start', marginTop: 8 }}>
+        <input
+          type="checkbox"
+          checked={hoverHighlight}
+          onChange={(e) => setHoverHighlight(e.target.checked)}
+          style={{ accentColor: 'var(--primary)' }}
+        />
+        {t('search.style.hoverHighlight')}
+      </label>
 
       <button
         type="button"

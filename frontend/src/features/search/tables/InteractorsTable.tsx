@@ -9,6 +9,7 @@ import {
 import type { ColumnDef, SortingState } from '@tanstack/react-table'
 import type { Protein } from '../../../types/api'
 import { GeneLink } from './GeneLink'
+import { nodeColor } from './ncbi'
 import { TableSearch } from './TableSearch'
 import { useSearchStore } from '../searchStore'
 import { useText } from '../../../text'
@@ -45,7 +46,7 @@ function buildColumns(queryProteinIds: number[]): ColumnDef<Protein>[] {
         return (
           <GeneLink
             ids={{ gene: name, uniprot: p.protein_uniprot_id, entrez: p.protein_entrez_id, ensembl: p.protein_ensembl_id }}
-            style={{ fontWeight: 500 }}
+            style={{ fontWeight: 500, color: nodeColor(queryProteinIds, p.protein_id) }}
           />
         )
       },
@@ -53,14 +54,14 @@ function buildColumns(queryProteinIds: number[]): ColumnDef<Protein>[] {
     {
       accessorKey: 'protein_uniprot_id',
       header: 'UniProt ID',
-      cell: ({ getValue }) => {
+      cell: ({ row, getValue }) => {
         const id = getValue<string>()
         return (
           <a
             href={`https://www.uniprot.org/uniprot/${id}`}
             target="_blank"
             rel="noreferrer"
-            style={{ color: 'var(--table-link)', textDecoration: 'underline' }}
+            style={{ color: nodeColor(queryProteinIds, row.original.protein_id), textDecoration: 'underline' }}
           >
             {id}
           </a>
@@ -88,7 +89,7 @@ function buildColumns(queryProteinIds: number[]): ColumnDef<Protein>[] {
             fontWeight: 600,
             border: '1px solid var(--border)',
             background: isQuery ? 'var(--primary-soft)' : 'var(--surface-2)',
-            color: isQuery ? 'var(--table-link)' : 'var(--text-muted)',
+            color: isQuery ? 'var(--table-link)' : 'var(--table-interactor)',
           }}>
             {val}
           </span>

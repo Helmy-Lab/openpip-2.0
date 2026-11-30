@@ -11,6 +11,7 @@ import { useNetworkPalette } from './useNetworkPalette'
 import { NetworkLegend } from './NetworkLegend'
 import { NetworkTooltip, type TooltipTarget } from './NetworkTooltip'
 import { useSearchStore } from '../searchStore'
+import { useHoverDelay } from './useHoverDelay'
 import { NetworkControls } from '../toolbar/NetworkControls'
 
 // Register cytoscape-cola extension once at module level.
@@ -189,13 +190,13 @@ export function CytoscapeNetwork({
   // proteins plus the edges between them — legacy's setEnrichmentRowClickEvent.
   // Genes with no node (filtered out of the current graph) are skipped rather
   // than dereferenced, which is what legacy did before it threw.
+  // Hovering a node lights it and its neighbours once the mouse has rested
+  // there; leaving falls back to whatever is selected.
+  // The pointer wins; otherwise a row focused in the Interactors table.
+  const hoverKey = useHoverDelay(hoverId ?? (!preview && storeHover !== null ? `p${storeHover}` : null))
   useEffect(() => {
     const cy = cyRef.current
     if (!cy) return
-    // Hovering a node lights it and its neighbours for as long as the mouse
-    // stays; leaving falls back to whatever is selected.
-    // The pointer wins; otherwise a row focused in the Interactors table.
-    const hoverKey = hoverId ?? (!preview && storeHover !== null ? `p${storeHover}` : null)
     const hovered = hoverKey ? cy.getElementById(hoverKey) : null
     if (hovered?.nonempty()) {
       cy.elements().style({ opacity: 0.2 })
@@ -217,7 +218,7 @@ export function CytoscapeNetwork({
     cy.elements().style({ opacity: 0.2 })
     lit.style({ opacity: 1 })
     litEdges.style({ opacity: 1 })
-  }, [highlight, hoverId, storeHover, preview, elements])
+  }, [highlight, hoverKey, elements])
 
   // Keep Cytoscape's selection in step with the page's selected protein.
   const wasHidden = useRef(hidden)

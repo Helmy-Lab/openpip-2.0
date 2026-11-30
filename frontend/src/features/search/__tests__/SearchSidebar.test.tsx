@@ -134,13 +134,13 @@ describe('SearchSidebar ribbon variant', () => {
     expect(screen.getByRole('button', { name: /^Query$/i })).toBeInTheDocument()
   })
 
-  it('opens a panel with its left edge under the start of the heading', async () => {
+  it('opens a panel with its left edge flush with the heading edge', async () => {
     const user = userEvent.setup()
     render(<SearchSidebar term="BAD" visibleInteractionIds={[]} variant="ribbon" />, { wrapper })
 
     await user.hover(screen.getByRole('button', { name: /^Filter$/i }))
     const panel = screen.getByText(/filter mode/i).closest('div[style*="position: absolute"]') as HTMLElement
-    expect(panel.style.left).toBe('10px')
+    expect(panel.style.left).toBe('0px')
   })
 
   it('leaves the sidebar showing its sections without a press', () => {

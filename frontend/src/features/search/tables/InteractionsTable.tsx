@@ -12,17 +12,19 @@ import type { Interaction, Protein } from '../../../types/api'
 import { GeneLink } from './GeneLink'
 import { TableSearch } from './TableSearch'
 import { useSearchStore } from '../searchStore'
+import { nodeColor } from './ncbi'
 
 interface InteractionsTableProps {
   interactions: Interaction[]
   proteins: Protein[]
 }
 
+// Each category takes its edge colour in the network (set by ResultTablePanel).
 const CATEGORY_COLORS: Record<string, string> = {
-  Published: 'var(--hi-union)',
-  Validated: 'var(--huri-lit)',
-  Verified: 'var(--danger)',
-  Literature: 'var(--literature)',
+  Published: 'var(--table-published, var(--hi-union))',
+  Validated: 'var(--table-validated, var(--huri-lit))',
+  Verified: 'var(--table-verified, var(--danger))',
+  Literature: 'var(--table-literature, var(--literature))',
   Mixed: 'var(--accent)',
 }
 
@@ -55,9 +57,11 @@ type Interactor = Interaction['interactor_A']
 function InteractorLink({
   interactor,
   entrezById,
+  queryProteinIds,
 }: {
   interactor: Interactor
   entrezById: Map<number, string>
+  queryProteinIds: number[]
 }) {
   const name = interactor.protein_gene_name
   if (!name) return <>—</>
@@ -69,18 +73,19 @@ function InteractorLink({
         entrez: entrezById.get(interactor.protein_id),
         ensembl: interactor.protein_ensembl_id,
       }}
+      style={{ color: nodeColor(queryProteinIds, interactor.protein_id) }}
     />
   )
 }
 
-function buildColumns(entrezById: Map<number, string>): ColumnDef<Interaction>[] {
+function buildColumns(entrezById: Map<number, string>, queryProteinIds: number[]): ColumnDef<Interaction>[] {
   return [
     {
       accessorFn: (row) => row.interactor_A.protein_gene_name,
       id: 'interactorA',
       header: 'Interactor A',
       cell: ({ row }) => (
-        <InteractorLink interactor={row.original.interactor_A} entrezById={entrezById} />
+        <InteractorLink interactor={row.original.interactor_A} entrezById={entrezById} queryProteinIds={queryProteinIds} />
       ),
     },
     {
@@ -88,7 +93,7 @@ function buildColumns(entrezById: Map<number, string>): ColumnDef<Interaction>[]
       id: 'interactorB',
       header: 'Interactor B',
       cell: ({ row }) => (
-        <InteractorLink interactor={row.original.interactor_B} entrezById={entrezById} />
+        <InteractorLink interactor={row.original.interactor_B} entrezById={entrezById} queryProteinIds={queryProteinIds} />
       ),
     },
     {
@@ -143,7 +148,8 @@ export function InteractionsTable({ interactions, proteins }: InteractionsTableP
     () => new Map(proteins.map((p) => [p.protein_id, p.protein_entrez_id])),
     [proteins]
   )
-  const columns = useMemo(() => buildColumns(entrezById), [entrezById])
+  const queryProteinIds = useSearchStore((s) => s.queryProteinIds)
+  const columns = useMemo(() => buildColumns(entrezById, queryProteinIds), [entrezById, queryProteinIds])
 
   const table = useReactTable({
     data: interactions,
