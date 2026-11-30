@@ -1,7 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchStore, selectStructureSource, type StructureSource } from '../searchStore'
 import { useStructureAvailability } from '../network/useStructureAvailability'
 import { StructureViewer } from '../network/StructureViewer'
 import { useUniprotEntry } from '../network/useUniprotEntry'
+import type { StructureViewerHandle } from '../network/molstarSelection'
+import { SequenceTracks } from '../network/SequenceTracks'
+import { useModelCoordinates } from '../network/useModelCoordinates'
+import { residueTable } from '../network/residues'
+import { TissueProfile } from './TissueProfile'
+import { intactProteinUrl, pubmedGeneUrl } from '../externalLinks'
+import { useSettings } from '../../../api/settings'
 import type { Protein, Interaction } from '../../../types/api'
 import { useText } from '../../../text'
 
@@ -39,20 +47,23 @@ const STYLES = `
 export function ProteinSummaryPanel({ protein, interactions, isQueryProtein }: Props) {
   const t = useText()
   const [seqCopied, setSeqCopied] = useState(false)
-  const [structureSource, setStructureSource] = useState<'alphafold' | 'pdb'>('alphafold')
-  const [prevProteinId, setPrevProteinId] = useState(protein.protein_id)
-
-  // Reset to AlphaFold when protein changes (React render-phase pattern)
-  if (protein.protein_id !== prevProteinId) {
-    setPrevProteinId(protein.protein_id)
-    setStructureSource('alphafold')
-  }
+  // Shared with the node panel, the Protein Info tab and the 3D globe.
+  const structureSource = useSearchStore(selectStructureSource(protein.protein_id))
+  const storeSetSource = useSearchStore((st) => st.setStructureSource)
+  const setStructureSource = (source: StructureSource) => storeSetSource(protein.protein_id, source)
 
   const gene = protein.protein_gene_name || protein.protein_uniprot_id || '-'
   const uniprotId = protein.protein_uniprot_id
 
   const { pdbId, loading: pdbLoading, error: pdbError } = useStructureAvailability(uniprotId)
   const { data: entry } = useUniprotEntry(uniprotId)
+  const viewerRef = useRef<StructureViewerHandle>(null)
+  // The AlphaFold model's residues: the file Mol* shows, and the 3D globe draws.
+  const coords = useModelCoordinates(uniprotId, 'alphafold')
+  const residues = useMemo(() => (coords.status === 'ready' ? residueTable(coords.trace) : []), [coords])
+  const setStructureHover = useSearchStore((st) => st.setStructureHover)
+  const { data: settings } = useSettings()
+  const showTissue = settings?.showTissueExpression !== false
 
   useEffect(() => {
     if (uniprotId) import('molstar/lib/mol-plugin-ui').catch(() => {})
@@ -70,14 +81,6 @@ export function ProteinSummaryPanel({ protein, interactions, isQueryProtein }: P
       ix.interactor_A.protein_id === protein.protein_id ||
       ix.interactor_B.protein_id === protein.protein_id
   ).length
-
-  const topTissues = Object.entries(protein.tissue_expression_array as Record<string, string>)
-    .map(([k, v]) => ({ tissue: k.replace(/_/g, ' '), score: parseFloat(v) }))
-    .filter((t) => !isNaN(t.score))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 8)
-
-  const maxTissueScore = topTissues[0]?.score ?? 1
 
   const subcellularLocs = Object.entries(
     protein.subcellular_location_expression_array as Record<string, string>
@@ -113,6 +116,8 @@ export function ProteinSummaryPanel({ protein, interactions, isQueryProtein }: P
     uniprotId && { label: 'Human Protein Atlas', href: `https://www.proteinatlas.org/${uniprotId}`, fav: 'https://www.proteinatlas.org/favicon.ico' },
     protein.protein_ensembl_id && { label: 'Ensembl', href: `https://www.ensembl.org/id/${protein.protein_ensembl_id}`, fav: 'https://www.ensembl.org/favicon.ico' },
     gene !== '-' && { label: 'GeneCards', href: `https://www.genecards.org/cgi-bin/carddisp.pl?gene=${gene}`, fav: 'https://www.genecards.org/favicon.ico' },
+    uniprotId && { label: 'IntAct', href: intactProteinUrl(uniprotId), fav: 'https://www.ebi.ac.uk/favicon.ico' },
+    gene !== '-' && { label: 'PubMed', href: pubmedGeneUrl(gene), fav: 'https://pubmed.ncbi.nlm.nih.gov/favicon.ico' },
   ].filter(Boolean) as { label: string; href: string; fav: string }[]
 
   return (
@@ -266,33 +271,11 @@ export function ProteinSummaryPanel({ protein, interactions, isQueryProtein }: P
             </>
           )}
 
-          {/* Top tissue expression */}
-          {topTissues.length > 0 && (
+          {/* Tissue profile: every tissue with data, unless the deployment hides tissue data. */}
+          {showTissue && (
             <>
-              <div style={SECTION}>{t('search.panel.topTissue')}</div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                {topTissues.map(({ tissue, score }) => (
-                  <div key={tissue} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div style={{ width: 160, fontSize: 12, color: 'var(--text)', textAlign: 'right', flexShrink: 0, textTransform: 'capitalize' }}>
-                      {tissue}
-                    </div>
-                    {/* --surface would vanish against the surrounding surface, and
-                        --primary keeps the admin's raw brand hex in dark mode. Only
-                        --primary-deep is derived per theme, so it reads in both. */}
-                    <div style={{ flex: 1, height: 8, background: 'var(--border)', borderRadius: 4, overflow: 'hidden' }}>
-                      <div style={{
-                        height: '100%',
-                        width: `${Math.max(2, (score / maxTissueScore) * 100)}%`,
-                        background: 'var(--primary-deep)',
-                        borderRadius: 4,
-                      }} />
-                    </div>
-                    <div style={{ width: 42, fontSize: 11, color: 'var(--text-muted)', textAlign: 'right', fontFamily: 'var(--mono)', flexShrink: 0 }}>
-                      {score.toFixed(1)}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <div style={SECTION}>{t('search.profile.title')}</div>
+              <TissueProfile protein={protein} />
             </>
           )}
 
@@ -407,11 +390,26 @@ export function ProteinSummaryPanel({ protein, interactions, isQueryProtein }: P
               </div>
 
               <StructureViewer
+                ref={viewerRef}
                 uniprotId={uniprotId}
                 source={structureSource}
                 pdbId={pdbId}
                 height={460}
               />
+
+              {structureSource === 'alphafold' && residues.length > 0 && (
+                <SequenceTracks
+                  key={protein.protein_id}
+                  residues={residues}
+                  sequence={entry?.sequence ?? null}
+                  features={entry?.features ?? []}
+                  viewer={viewerRef}
+                  onHoverResidue={(seq) => setStructureHover(seq === null ? null : { proteinId: protein.protein_id, seq })}
+                />
+              )}
+              {structureSource === 'pdb' && (
+                <div style={{ marginTop: 10, fontSize: 11, color: 'var(--text-muted)' }}>{t('search.tracks.pdbNote')}</div>
+              )}
 
               <div style={{ marginTop: 10, fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5 }}>
                 {structureSource === 'alphafold'

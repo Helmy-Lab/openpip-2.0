@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
-import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import { render, screen, fireEvent, act } from '@testing-library/react'
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useSearch } from '../../../api/search'
 import { useSettings } from '../../../api/settings'
@@ -26,6 +26,24 @@ vi.mock('../../../api/settings', () => ({ useSettings: vi.fn() }))
 vi.mock('react-cytoscapejs', () => ({ default: () => null }))
 vi.mock('cytoscape', () => ({ default: { use: vi.fn() } }))
 vi.mock('cytoscape-cola', () => ({ default: {} }))
+
+function Where() {
+  const { search } = useLocation()
+  return <output data-testid="where">{search}</output>
+}
+
+function renderAt(entry: string) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[entry]}>
+        <Routes>
+          <Route path="/search/:term" element={<><SearchResultsPage /><Where /></>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  )
+}
 
 function renderWithRoute(term?: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -196,5 +214,27 @@ describe('SearchResultsPage', () => {
     fireEvent.mouseDown(screen.getByRole('separator'))
     fireEvent.mouseUp(document)
     expect(height()).toBe(start)
+  })
+
+  describe('2D / 3D view', () => {
+    beforeEach(() => {
+      ;(useSearch as ReturnType<typeof vi.fn>).mockReturnValue({ data: searchFixture, isLoading: false, isError: false })
+    })
+
+    it('reads ?view=3d on arrival, and offers 3D only where WebGL 2 exists', () => {
+      renderAt('/search/BAD?view=3d')
+      expect(useSearchStore.getState().canvasView).toBe('3d')
+      // jsdom has no WebGL 2: 2D stays up and 3D says why it is off.
+      expect(screen.getByRole('radio', { name: '2D' })).toHaveAttribute('aria-checked', 'true')
+      expect(screen.getByRole('radio', { name: '3D' })).toHaveAttribute('aria-disabled', 'true')
+      expect(screen.getByTestId('network')).toBeInTheDocument()
+    })
+
+    it('writes the choice back to the URL, and drops it for 2D', () => {
+      renderAt('/search/BAD?view=3d')
+      expect(screen.getByTestId('where')).toHaveTextContent('?view=3d')
+      act(() => useSearchStore.getState().setCanvasView('2d'))
+      expect(screen.getByTestId('where').textContent).toBe('')
+    })
   })
 })

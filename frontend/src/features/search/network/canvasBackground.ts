@@ -84,10 +84,3 @@ export const useCanvasStyleStore = create<CanvasStyleStore>()((set, get) => ({
     set({ style })
   },
 }))
-
-/** The query node colour the network is drawn with: the viewer's, else the admin's. */
-export function useQueryNodeColor(): string {
-  const { data: settings } = useSettings()
-  const own = useCanvasStyleStore((s) => s.style.queryNode)
-  return own ?? settings?.queryNodeColor ?? '#e11d48'
-}

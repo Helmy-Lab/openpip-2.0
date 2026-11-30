@@ -1,9 +1,16 @@
-import { useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   confidenceSummary,
   plddtDistribution,
   useAlphaFoldEntry,
+  usePaeMatrix,
 } from '../search/network/alphafold'
+import type { StructureViewerHandle } from '../search/network/molstarSelection'
+import { SequenceTracks } from '../search/network/SequenceTracks'
+import { PaePlot } from '../search/network/PaePlot'
+import { useModelCoordinates } from '../search/network/useModelCoordinates'
+import { useUniprotEntry } from '../search/network/useUniprotEntry'
+import { residueTable } from '../search/network/residues'
 import { StructureViewer } from '../search/network/StructureViewer'
 import { useStructureAvailability } from '../search/network/useStructureAvailability'
 import { baseAccession } from '../search/network/uniprot'
@@ -50,6 +57,17 @@ export function StructureSection({ uniprotId, geneName }: StructureSectionProps)
 
   const { pdbId, loading: pdbLoading, error: pdbError } = useStructureAvailability(uniprotId)
   const { data: entry, isLoading: entryLoading } = useAlphaFoldEntry(uniprotId)
+  const viewerRef = useRef<StructureViewerHandle>(null)
+  // The tracks belong to the AlphaFold model: its numbering is UniProt's, and
+  // only it carries pLDDT. The coordinates are the file Mol* shows.
+  const coords = useModelCoordinates(uniprotId, 'alphafold')
+  const residues = useMemo(() => (coords.status === 'ready' ? residueTable(coords.trace) : []), [coords])
+  const { data: uniprot } = useUniprotEntry(uniprotId)
+  // One selection at a time: whichever of the tracks and the PAE plot picked
+  // last owns the viewer, and the other starts afresh (a remount, so it does
+  // not clear the viewer the newcomer just set).
+  const [picked, setPicked] = useState({ tracks: 0, pae: 0 })
+  const pae = usePaeMatrix(view === 'pae' && source === 'alphafold' ? entry?.paeDocUrl : null)
 
   if (!uniprotId) {
     return (
@@ -154,40 +172,69 @@ export function StructureSection({ uniprotId, geneName }: StructureSectionProps)
 
         <div className="ss-body">
           <div className="ss-viewer">
-            {effectiveView === '3d' ? (
-              <StructureViewer
-                uniprotId={uniprotId}
-                source={source}
-                pdbId={pdbId}
-                cifUrl={source === 'alphafold' ? entry?.cifUrl : undefined}
-                height={400}
-                showControls
-              />
-            ) : (
-              <div>
-                <img
-                  src={entry?.paeImageUrl ?? ''}
-                  alt={t('proteins.paeAlt')}
-                  style={{
-                    width: '100%',
-                    height: 400,
-                    objectFit: 'contain',
-                    background: '#fff',
-                    borderRadius: 4,
-                    border: '1px solid var(--border)',
-                  }}
+            {/* The viewer stays put in both views, so a PAE box can light it. */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
+              <div style={{ flex: '1 1 300px', minWidth: 0 }}>
+                <StructureViewer
+                  ref={viewerRef}
+                  uniprotId={uniprotId}
+                  source={source}
+                  pdbId={pdbId}
+                  cifUrl={source === 'alphafold' ? entry?.cifUrl : undefined}
+                  height={400}
+                  showControls
                 />
-                <p
-                  style={{
-                    fontSize: 11,
-                    color: 'var(--text-muted)',
-                    lineHeight: 1.5,
-                    margin: '8px 0 0',
-                  }}
-                >
-                  {t('proteins.paeExplainer')}
-                </p>
               </div>
+              {effectiveView === 'pae' && (
+                <div style={{ flex: '1 1 280px', minWidth: 0 }}>
+                  {pae.data ? (
+                    <PaePlot
+                      key={picked.tracks}
+                      pae={pae.data}
+                      viewer={viewerRef}
+                      onSelect={() => setPicked((p) => ({ ...p, pae: p.pae + 1 }))}
+                    />
+                  ) : (
+                    // The picture AlphaFold renders, while the numbers load or if they fail.
+                    <img
+                      src={entry?.paeImageUrl ?? ''}
+                      alt={t('proteins.paeAlt')}
+                      style={{
+                        width: '100%',
+                        maxWidth: 360,
+                        aspectRatio: '1 / 1',
+                        objectFit: 'contain',
+                        background: '#fff',
+                        borderRadius: 4,
+                        border: '1px solid var(--border)',
+                      }}
+                    />
+                  )}
+                  <p
+                    style={{
+                      fontSize: 11,
+                      color: 'var(--text-muted)',
+                      lineHeight: 1.5,
+                      margin: '8px 0 0',
+                    }}
+                  >
+                    {t('proteins.paeExplainer')}
+                  </p>
+                </div>
+              )}
+            </div>
+            {source === 'alphafold' && residues.length > 0 && (
+              <SequenceTracks
+                key={`${uniprotId}:${picked.pae}`}
+                residues={residues}
+                sequence={uniprot?.sequence ?? null}
+                features={uniprot?.features ?? []}
+                viewer={viewerRef}
+                onSelect={() => setPicked((p) => ({ ...p, tracks: p.tracks + 1 }))}
+              />
+            )}
+            {source === 'pdb' && (
+              <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '10px 0 0' }}>{t('search.tracks.pdbNote')}</p>
             )}
           </div>
 

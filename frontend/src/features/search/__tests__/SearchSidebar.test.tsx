@@ -134,13 +134,13 @@ describe('SearchSidebar ribbon variant', () => {
     expect(screen.getByRole('button', { name: /^Query$/i })).toBeInTheDocument()
   })
 
-  it('opens a panel with its left edge under the start of the heading', async () => {
+  it('opens a panel with its left edge flush with the heading edge', async () => {
     const user = userEvent.setup()
     render(<SearchSidebar term="BAD" visibleInteractionIds={[]} variant="ribbon" />, { wrapper })
 
     await user.hover(screen.getByRole('button', { name: /^Filter$/i }))
     const panel = screen.getByText(/filter mode/i).closest('div[style*="position: absolute"]') as HTMLElement
-    expect(panel.style.left).toBe('10px')
+    expect(panel.style.left).toBe('0px')
   })
 
   it('leaves the sidebar showing its sections without a press', () => {
@@ -234,6 +234,7 @@ describe('SearchSidebar downloads follow the filters', () => {
       interactor_A: { protein_id: a },
       interactor_B: { protein_id: b },
       dataset_array: [],
+      interaction_category_array: { highest_category_status: 'Published', highest_order: 1 },
     })
     useSearchStore.setState({
       allProteins: [protein(1), protein(2), protein(3)] as never,
@@ -266,6 +267,7 @@ describe('SearchSidebar summary', () => {
       interactor_A: { protein_id: a },
       interactor_B: { protein_id: b },
       dataset_array: [],
+      interaction_category_array: { highest_category_status: 'Published', highest_order: 1 },
     })
     useSearchStore.setState({
       allProteins: [protein(1), protein(2), protein(3)] as never,

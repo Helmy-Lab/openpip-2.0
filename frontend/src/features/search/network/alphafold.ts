@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { baseAccession } from './uniprot'
+import { parsePae, type PaeMatrix } from './residues'
 
 /**
  * A single AlphaFold DB prediction entry.
@@ -45,6 +46,17 @@ export const PLDDT_BANDS = [
 ] as const
 
 export type PlddtBandKey = (typeof PLDDT_BANDS)[number]['key']
+
+/** The band a pLDDT falls in: > 90, 70–90, 50–70, < 50. */
+export function plddtBand(plddt: number): (typeof PLDDT_BANDS)[number] {
+  if (plddt > 90) return PLDDT_BANDS[0]
+  if (plddt > 70) return PLDDT_BANDS[1]
+  if (plddt > 50) return PLDDT_BANDS[2]
+  return PLDDT_BANDS[3]
+}
+
+/** The AlphaFold band colour for a pLDDT, as on the Proteins page. */
+export const plddtColor = (plddt: number) => plddtBand(plddt).color
 
 /** Band fractions in legend order, skipping any the API did not report. */
 export function plddtDistribution(entry: AlphaFoldEntry) {
@@ -93,6 +105,25 @@ export function useAlphaFoldEntry(uniprotId: string) {
     queryKey: ['alphafold-entry', baseAccession(uniprotId)],
     queryFn: () => fetchAlphaFoldEntry(uniprotId),
     enabled: !!uniprotId,
+    staleTime: 86_400_000,
+    retry: 1,
+  })
+}
+
+/**
+ * The predicted aligned error matrix behind the PAE image, from the entry's
+ * paeDocUrl. Several MB for a long protein, so it is fetched only where the
+ * interactive plot is shown, and cached for a day like the entry.
+ */
+export function usePaeMatrix(paeDocUrl: string | null | undefined) {
+  return useQuery<PaeMatrix | null>({
+    queryKey: ['alphafold-pae', paeDocUrl],
+    queryFn: async () => {
+      const res = await fetch(paeDocUrl!)
+      if (!res.ok) throw new Error(`PAE download failed: ${res.status}`)
+      return parsePae(await res.json())
+    },
+    enabled: !!paeDocUrl,
     staleTime: 86_400_000,
     retry: 1,
   })

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
+import { useSearchStore, selectStructureSource, type StructureSource } from './searchStore'
 import { useNavigate } from 'react-router-dom'
 import { useStructureAvailability } from './network/useStructureAvailability'
 import { StructureViewer } from './network/StructureViewer'
 import type { Protein, Interaction } from '../../types/api'
 import { useText } from '../../text'
-import { useDatasets } from '../../api/downloads'
+import { intactProteinUrl, pubmedGeneUrl } from './externalLinks'
+import { useSettings } from '../../api/settings'
 
 const SECTION = {
   fontSize: 11,
@@ -33,13 +35,16 @@ export function NodeInfoPanel({
 }: NodeInfoPanelProps) {
   const navigate = useNavigate()
   const t = useText()
-  // The search runs over every dataset this deployment hosts; name them.
-  const { data: datasets } = useDatasets()
-  const datasetNames = datasets?.map((d) => d.name).filter(Boolean).join(', ')
+  // The search runs over this whole deployment; name it by its project name.
+  const { data: settings } = useSettings()
+  const projectName = settings?.shortTitle?.trim() || settings?.title?.trim() || 'openPIP'
   const gene = protein.protein_gene_name || protein.protein_uniprot_id || '-'
 
   const [viewerOpen, setViewerOpen] = useState(false)
-  const [structureSource, setStructureSource] = useState<'alphafold' | 'pdb'>('alphafold')
+  // Shared with the node panel, the Protein Info tab and the 3D globe.
+  const structureSource = useSearchStore(selectStructureSource(protein.protein_id))
+  const storeSetSource = useSearchStore((st) => st.setStructureSource)
+  const setStructureSource = (source: StructureSource) => storeSetSource(protein.protein_id, source)
 
   const { pdbId, loading: pdbLoading, error: pdbError } = useStructureAvailability(
     protein.protein_uniprot_id
@@ -72,6 +77,7 @@ export function NodeInfoPanel({
 
   return (
     <div
+      data-canvas-overlay=""
       style={{
         position: 'absolute',
         top: 12,
@@ -210,7 +216,7 @@ export function NodeInfoPanel({
             navigate(`/search/${encodeURIComponent(gene)}`)
           }}
         >
-          Search {gene} in {datasetNames || 'openPIP'}
+          Search {gene} in {projectName}
         </button>
         <button
           className="op-btn"
@@ -310,6 +316,40 @@ export function NodeInfoPanel({
               style={{ borderRadius: 2, flexShrink: 0 }}
             />
             UniProt
+          </a>
+        )}
+        {uniprotId && (
+          <a
+            href={intactProteinUrl(uniprotId)}
+            target="_blank"
+            rel="noreferrer"
+            style={{ ...EXT_LINK, display: 'flex', alignItems: 'center', gap: 5 }}
+          >
+            <img
+              src="https://www.ebi.ac.uk/favicon.ico"
+              width={14}
+              height={14}
+              alt=""
+              style={{ borderRadius: 2, flexShrink: 0 }}
+            />
+            IntAct
+          </a>
+        )}
+        {gene !== '-' && (
+          <a
+            href={pubmedGeneUrl(gene)}
+            target="_blank"
+            rel="noreferrer"
+            style={{ ...EXT_LINK, display: 'flex', alignItems: 'center', gap: 5 }}
+          >
+            <img
+              src="https://pubmed.ncbi.nlm.nih.gov/favicon.ico"
+              width={14}
+              height={14}
+              alt=""
+              style={{ borderRadius: 2, flexShrink: 0 }}
+            />
+            PubMed
           </a>
         )}
       </div>

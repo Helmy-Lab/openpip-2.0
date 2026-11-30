@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect } from 'react'
 import { useSearchStore, selectHasResult } from '../searchStore'
 import { filterProteinsAndInteractions } from '../filterInteractions'
 import { InteractionsTable } from './InteractionsTable'
@@ -11,7 +11,7 @@ import { useEnrichment, type EnrichmentSource } from '../../../api/enrichment'
 import type { Protein } from '../../../types/api'
 import { useSettings } from '../../../api/settings'
 import { useText } from '../../../text'
-import { useQueryNodeColor } from '../network/canvasBackground'
+import { useNetworkPalette } from '../network/useNetworkPalette'
 
 type Tab = 'interactions' | 'interactors' | EnrichmentSource | 'subcellular' | 'tissue' | 'summary'
 
@@ -86,15 +86,15 @@ export function ResultTablePanel({ selectedProtein }: Props) {
   const setActiveTab = useSearchStore((s) => s.setTableTab)
   const hasResult = useSearchStore(selectHasResult)
   const { data: settings } = useSettings()
-  const [prevProtein, setPrevProtein] = useState(selectedProtein)
   const t = useText()
-  const queryColor = useQueryNodeColor()
+  const palette = useNetworkPalette()
 
-  // Auto-switch to summary tab when the selected protein changes (React render-phase pattern)
-  if (selectedProtein !== prevProtein) {
-    setPrevProtein(selectedProtein)
+  // Selecting a protein brings up its summary tab. The tab lives in the
+  // search store, which the page also reads, so it is set after render rather
+  // than during it (React rejects updating another component mid-render).
+  useEffect(() => {
     if (selectedProtein) setActiveTab('summary')
-  }
+  }, [selectedProtein, setActiveTab])
 
   const { proteins, interactions } = filterProteinsAndInteractions(
     allProteins,
@@ -188,9 +188,20 @@ export function ResultTablePanel({ selectedProtein }: Props) {
 
       {/* The one scrolling box on this page: the table headers stick to its
           top, and the network above it never moves. */}
-      {/* Link text in the tables takes the query node colour, so a viewer who
-          recolours the network sees the tables follow. */}
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', background: 'var(--bg)', '--table-link': queryColor } as React.CSSProperties}>
+      {/* Table text takes the network's colours: query and interactor nodes,
+          and each edge category, so a viewer who recolours the network sees
+          the tables follow. */}
+      <div
+        style={{
+          flex: 1, minHeight: 0, overflow: 'auto', background: 'var(--bg)',
+          '--table-link': palette.queryNode,
+          '--table-interactor': palette.interactorNode,
+          '--table-published': palette.published,
+          '--table-validated': palette.validated,
+          '--table-verified': palette.verified,
+          '--table-literature': palette.literature,
+        } as React.CSSProperties}
+      >
         {currentTab === 'interactions' ? (
           <InteractionsTable interactions={interactions} proteins={proteins} />
         ) : currentTab === 'interactors' ? (

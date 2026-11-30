@@ -59,7 +59,25 @@ describe('StructureSection', () => {
     )
   })
 
-  it('switches between the 3D model and the PAE plot', async () => {
+  it('switches to an interactive PAE plot drawn from the error matrix', async () => {
+    server.use(
+      http.get('https://alphafold.ebi.ac.uk/files/:file', () =>
+        HttpResponse.json([{ predicted_aligned_error: [[0, 5], [5, 0]], max_predicted_aligned_error: 31.75 }])
+      )
+    )
+    const user = userEvent.setup()
+    renderSection()
+
+    await user.click(await screen.findByRole('button', { name: /PAE plot/i }))
+
+    const plot = await screen.findByRole('img', { name: /Predicted aligned error matrix/i })
+    expect(plot.tagName).toBe('CANVAS')
+    expect(screen.getByText(/Drag a box to light both ranges/)).toBeInTheDocument()
+    expect(screen.getByText(/Darker shading means AlphaFold is more confident/)).toBeInTheDocument()
+  })
+
+  it('falls back to AlphaFold\'s PAE picture when the matrix cannot be loaded', async () => {
+    server.use(http.get('https://alphafold.ebi.ac.uk/files/:file', () => new HttpResponse(null, { status: 500 })))
     const user = userEvent.setup()
     renderSection()
 
@@ -70,7 +88,6 @@ describe('StructureSection', () => {
       'src',
       'https://alphafold.ebi.ac.uk/files/AF-Q92934-F1-predicted_aligned_error_v6.png'
     )
-    expect(screen.getByText(/Darker shading means AlphaFold is more confident/)).toBeInTheDocument()
   })
 
   it('disables the PDB tab when no experimental structure exists', async () => {

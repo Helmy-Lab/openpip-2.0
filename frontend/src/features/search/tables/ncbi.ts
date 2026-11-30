@@ -40,3 +40,8 @@ export function proteinLink(
   }
   return { href: ncbiGeneUrl(ids.entrez, ids.gene), internal: false }
 }
+
+/** A protein's text takes its node's colour: query or interactor. */
+export function nodeColor(queryProteinIds: number[], proteinId: number): string {
+  return queryProteinIds.includes(proteinId) ? 'var(--table-link)' : 'var(--table-interactor)'
+}

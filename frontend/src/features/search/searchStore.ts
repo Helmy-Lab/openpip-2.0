@@ -4,6 +4,16 @@ import type { SearchResult } from '../../types/search'
 
 type LayoutName = 'cola' | 'cose' | 'concentric' | 'circle' | 'grid'
 type ModalName = 'cyRest' | 'directDownload'
+export type CanvasView = '2d' | '3d'
+export type HeightMode = 'off' | 'specificity' | 'expression'
+export type StructureSource = 'alphafold' | 'pdb'
+export type ImageExporter = (format: 'png' | 'jpg') => void
+export type CameraPreset = 'angled' | 'side' | 'top'
+/**
+ * How a selected protein's globe is drawn, chosen in the canvas settings:
+ * see-through glass with a tinted rim, or a solid ball in the node's colour.
+ */
+export type GlobeStyle = 'glass' | 'solid'
 
 /**
  * What it takes to look at a network the way someone else was looking at it:
@@ -30,6 +40,7 @@ export interface ViewState {
   selectedLayout: LayoutName
   highlight: Highlight | null
   activeTableTab: string
+  canvasView: CanvasView
 }
 
 const VIEW_STATE_KEYS: (keyof ViewState)[] = [
@@ -41,6 +52,7 @@ const VIEW_STATE_KEYS: (keyof ViewState)[] = [
   'selectedLayout',
   'highlight',
   'activeTableTab',
+  'canvasView',
 ]
 
 interface SearchState {
@@ -76,6 +88,52 @@ interface SearchState {
   setHighlight: (h: Highlight | null) => void
   activeModal: ModalName | null
   activeTableTab: string
+  /** Which renderer draws the network. Kept in the URL as ?view=3d. */
+  canvasView: CanvasView
+  setCanvasView: (v: CanvasView) => void
+  /** 3D only: what lifts nodes off the plane. Reads the sidebar's tissues. */
+  heightMode: HeightMode
+  setHeightMode: (m: HeightMode) => void
+  /** 3D only: a selected protein's globe, see-through tinted glass or solid. */
+  globeStyle: GlobeStyle
+  setGlobeStyle: (s: GlobeStyle) => void
+  /** Both views: hovering a node dims the rest of the network. */
+  hoverHighlight: boolean
+  setHoverHighlight: (on: boolean) => void
+  /** 3D only: the dashed confidence rings on the plane. */
+  showRings: boolean
+  setShowRings: (on: boolean) => void
+  /** 3D only: the query protein at the centre; null means the first query. */
+  centreProteinId: number | null
+  setCentreProteinId: (id: number | null) => void
+  /**
+   * AlphaFold or PDB, for the protein it was chosen on. Shared by the node
+   * panel, the Protein Info tab and the 3D globe so they always agree; any
+   * other protein starts from AlphaFold. Read it with selectStructureSource.
+   */
+  structureChoice: { proteinId: number; source: StructureSource } | null
+  setStructureSource: (proteinId: number, source: StructureSource) => void
+  /** 3D only: the camera framing picked in the gear. */
+  cameraPreset: CameraPreset
+  setCameraPreset: (p: CameraPreset) => void
+  /** 3D only: re-frames the camera; set by the 3D view while it is up. */
+  resetCamera: (() => void) | null
+  setResetCamera: (fn: (() => void) | null) => void
+  /** The 3D view's PNG/JPG download, set while it is up; 2D uses networkCy. */
+  imageExporter: ImageExporter | null
+  /**
+   * A protein lit as if hovered, from outside the canvas (the Interactors
+   * table's focused row): both views highlight its neighbourhood.
+   */
+  networkHover: number | null
+  setNetworkHover: (id: number | null) => void
+  /** Select a protein as a click on its node would; registered by the page. */
+  selectProtein: ((p: Protein) => void) | null
+  setSelectProtein: (fn: ((p: Protein) => void) | null) => void
+  /** The residue under the pointer on a structure track, for the 3D globe to mark. */
+  structureHover: { proteinId: number; seq: number } | null
+  setStructureHover: (h: { proteinId: number; seq: number } | null) => void
+  setImageExporter: (fn: ImageExporter | null) => void
   setSearchData: (result: SearchResult) => void
   /** Drops the last search's results, keeping filters and layout. */
   clearSearchData: () => void
@@ -114,6 +172,19 @@ const initialState = {
   highlight: null as Highlight | null,
   activeModal: null as ModalName | null,
   activeTableTab: 'interactions',
+  canvasView: '2d' as CanvasView,
+  heightMode: 'off' as HeightMode,
+  showRings: true,
+  hoverHighlight: true,
+  globeStyle: 'glass' as GlobeStyle,
+  centreProteinId: null as number | null,
+  structureChoice: null as { proteinId: number; source: StructureSource } | null,
+  imageExporter: null as ImageExporter | null,
+  structureHover: null as { proteinId: number; seq: number } | null,
+  networkHover: null as number | null,
+  selectProtein: null as ((p: Protein) => void) | null,
+  cameraPreset: 'angled' as CameraPreset,
+  resetCamera: null as (() => void) | null,
 }
 
 export const useSearchStore = create<SearchState>()((set) => ({
@@ -136,6 +207,7 @@ export const useSearchStore = create<SearchState>()((set) => ({
         categoryFilter,
         // A term from the previous network means nothing in this one.
         highlight: null,
+        centreProteinId: null,
       }
     }),
   clearSearchData: () =>
@@ -174,6 +246,19 @@ export const useSearchStore = create<SearchState>()((set) => ({
   setHighlight: (h) => set({ highlight: h }),
   setModal: (name) => set({ activeModal: name }),
   setTableTab: (name) => set({ activeTableTab: name }),
+  setCanvasView: (v) => set({ canvasView: v }),
+  setHeightMode: (m) => set({ heightMode: m }),
+  setShowRings: (on) => set({ showRings: on }),
+  setHoverHighlight: (on) => set({ hoverHighlight: on }),
+  setGlobeStyle: (s) => set({ globeStyle: s }),
+  setCentreProteinId: (id) => set({ centreProteinId: id }),
+  setStructureSource: (proteinId, source) => set({ structureChoice: { proteinId, source } }),
+  setImageExporter: (fn) => set({ imageExporter: fn }),
+  setStructureHover: (h) => set({ structureHover: h }),
+  setNetworkHover: (id) => set({ networkHover: id }),
+  setSelectProtein: (fn) => set({ selectProtein: fn }),
+  setCameraPreset: (p) => set({ cameraPreset: p }),
+  setResetCamera: (fn) => set({ resetCamera: fn }),
   // Only the view-state keys, so a saved payload can never overwrite the
   // proteins and interactions the current search just loaded.
   applyViewState: (v) =>
@@ -191,6 +276,10 @@ export const useSearchStore = create<SearchState>()((set) => ({
  */
 export const selectHasResult = (s: SearchState) => s.allProteins.length > 0
 
+/** AlphaFold or PDB for this protein: the last choice made on it, else AlphaFold. */
+export const selectStructureSource = (proteinId: number) => (s: SearchState): StructureSource =>
+  s.structureChoice?.proteinId === proteinId ? s.structureChoice.source : 'alphafold'
+
 /** The current filters and layout, ready to save or share. */
 export function captureViewState(): ViewState {
   const {
@@ -202,8 +291,10 @@ export function captureViewState(): ViewState {
     selectedLayout,
     highlight,
     activeTableTab,
+    canvasView,
   } = useSearchStore.getState()
   return {
+    canvasView,
     scoreFilter,
     categoryFilter,
     annotationFilter,

@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { baseAccession } from './uniprot'
+import { pdbCifUrl } from './useStructureAvailability'
+import { viewerHandle, type StructureViewerHandle } from './molstarSelection'
 
 export interface StructureViewerProps {
   uniprotId: string
@@ -14,6 +16,8 @@ export interface StructureViewerProps {
   cifUrl?: string | null
   /** Show spin / reset / snapshot controls over the canvas. */
   showControls?: boolean
+  /** Highlight, select, focus and colour residues from outside the viewer. */
+  ref?: Ref<StructureViewerHandle>
 }
 
 type Status = 'loading' | 'ready' | 'error-import' | 'error-structure'
@@ -25,10 +29,6 @@ async function fetchAlphaFoldCifUrl(uniprotId: string): Promise<string | null> {
   if (!res.ok) return null
   const data = await res.json()
   return (data as Array<{ cifUrl?: string }>)?.[0]?.cifUrl ?? null
-}
-
-function pdbCifUrl(pdbId: string) {
-  return `https://files.rcsb.org/download/${pdbId.toUpperCase()}.cif`
 }
 
 function externalHref(source: 'alphafold' | 'pdb', uniprotId: string, pdbId: string | null) {
@@ -43,12 +43,14 @@ export function StructureViewer({
   height = 180,
   cifUrl,
   showControls = false,
+  ref,
 }: StructureViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pluginRef = useRef<any>(null)
   const [status, setStatus] = useState<Status>('loading')
   const [spinning, setSpinning] = useState(false)
+  useImperativeHandle(ref, () => viewerHandle(() => pluginRef.current), [])
 
   // Initialise Mol* once on mount; dynamic import keeps it out of initial bundle
   useEffect(() => {

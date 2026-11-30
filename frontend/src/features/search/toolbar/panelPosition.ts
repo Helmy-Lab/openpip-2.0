@@ -1,11 +1,12 @@
 import { useLayoutEffect, type RefObject } from 'react'
 
 /**
- * Where a panel's left edge sits inside its dropdown: in line with the first
- * letter of the title above it. The ribbon heading pads its label by 10px; a
- * bordered button adds its 1px border to that.
+ * Where a panel's left edge sits inside its dropdown. A ribbon heading's panel
+ * lines up with the heading's own edge, as the option rows do; a canvas
+ * button's lines up with the first letter of its label (10px padding plus the
+ * 1px border).
  */
-export const PANEL_LEFT = { heading: 10, button: 11 }
+export const PANEL_LEFT = { heading: 0, button: 11 }
 
 /**
  * A panel lines up with its title, so one near the window's right edge would

@@ -19,6 +19,8 @@ describe('parseUniprotEntry', () => {
       mass: 43653,
       function: 'Tumour suppressor.',
       keywords: ['Apoptosis'],
+      sequence: null,
+      features: [],
     })
   })
 
@@ -29,6 +31,27 @@ describe('parseUniprotEntry', () => {
       mass: null,
       function: null,
       keywords: [],
+      sequence: null,
+      features: [],
     })
+  })
+
+  it('reads the sequence and the features the structure tracks draw', () => {
+    const entry = parseUniprotEntry({
+      sequence: { value: 'MFQIPEF' },
+      features: [
+        { type: 'Region', description: 'Disordered', location: { start: { value: 1 }, end: { value: 105 } } },
+        { type: 'Motif', description: 'BH3', location: { start: { value: 110 }, end: { value: 124 } } },
+        { type: 'Binding site', ligand: { name: 'Zn(2+)' }, location: { start: { value: 3 }, end: { value: 3 } } },
+        { type: 'Region', description: 'Interaction', location: { start: {}, end: { value: 9 } } },
+        { type: 'Chain', location: { start: { value: 1 }, end: { value: 168 } } },
+      ],
+    })
+    expect(entry.sequence).toBe('MFQIPEF')
+    expect(entry.features).toEqual([
+      { kind: 'disordered', start: 1, end: 105, description: 'Disordered' },
+      { kind: 'motif', start: 110, end: 124, description: 'BH3' },
+      { kind: 'binding', start: 3, end: 3, description: 'Zn(2+)' },
+    ])
   })
 })

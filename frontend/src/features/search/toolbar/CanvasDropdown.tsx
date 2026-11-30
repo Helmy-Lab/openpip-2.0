@@ -89,14 +89,18 @@ export function CanvasDropdown({ label, icon, width = 232, up = true, plain = fa
       }
     }
     // On the document, not the container: a panel opened by hover has no focus.
+    // In the capture phase, and marked handled, so an Escape that closes this
+    // panel does not also close what is behind it (the 3D view's open globe).
     function handleKeyDown(e: globalThis.KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      setOpen(false)
     }
     document.addEventListener('mousedown', handleClickOutside)
-    document.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('keydown', handleKeyDown, true)
     return () => {
       document.removeEventListener('mousedown', handleClickOutside)
-      document.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('keydown', handleKeyDown, true)
     }
   }, [open])
 
